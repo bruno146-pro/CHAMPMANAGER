@@ -640,7 +640,7 @@ def lista_campeonatos(request):
         ).count(),
     }
 
-    return render(request, "campeonatos.html", contexto)
+    return render(request, "Campeonatos.html", contexto)
 
 @login_required(login_url="login")
 @require_POST
