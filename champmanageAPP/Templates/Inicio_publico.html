@@ -1,0 +1,1169 @@
+
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="CHAMPMANAGER: plataforma digital para organizar, administrar y gestionar campeonatos de fútbol.">
+    <meta name="theme-color" content="#111111">
+
+    <title>CHAMPMANAGER | Gestión deportiva</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet">
+
+    <style>
+        :root {
+            --rojo: #e32636;
+            --rojo-oscuro: #b91c2b;
+            --negro: #111111;
+            --gris: #737373;
+            --fondo: #f5f5f5;
+        }
+
+        * {
+            box-sizing: border-box;
+            scroll-behavior: smooth;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Inter', sans-serif;
+            background: white;
+            color: var(--negro);
+        }
+
+        h1, h2, h3, .titulo-deportivo {
+            font-family: 'Barlow Condensed', sans-serif;
+        }
+
+        .contenedor {
+            width: min(1200px, 92%);
+            margin: auto;
+        }
+
+        .navbar {
+            background: rgba(17, 17, 17, .97);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            border-bottom: 2px solid var(--rojo);
+        }
+
+        .logo {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-weight: 900;
+            font-size: 29px;
+            letter-spacing: 1px;
+        }
+
+        .logo span {
+            color: var(--rojo);
+        }
+
+        .nav-link {
+            color: #d4d4d4;
+            font-size: 13px;
+            font-weight: 600;
+            transition: .25s;
+        }
+
+        .nav-link:hover {
+            color: white;
+        }
+
+        .boton-rojo {
+            background: var(--rojo);
+            color: white;
+            padding: 13px 23px;
+            border-radius: 7px;
+            font-weight: 800;
+            font-size: 13px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            transition: .25s;
+        }
+
+        .boton-rojo:hover {
+            background: var(--rojo-oscuro);
+            transform: translateY(-2px);
+        }
+
+        .boton-blanco {
+            background: white;
+            color: #171717;
+            padding: 13px 23px;
+            border-radius: 7px;
+            font-weight: 800;
+            font-size: 13px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            transition: .25s;
+        }
+
+        .boton-blanco:hover {
+            background: #e5e5e5;
+            transform: translateY(-2px);
+        }
+
+        .hero {
+            min-height: 650px;
+            position: relative;
+            display: flex;
+            align-items: center;
+            background:
+                linear-gradient(90deg, rgba(0,0,0,.94) 0%,
+                rgba(0,0,0,.78) 45%,
+                rgba(0,0,0,.35) 100%),
+                url("https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=2000&q=85")
+                center/cover no-repeat;
+        }
+
+        .hero-contenido {
+            max-width: 720px;
+            padding: 90px 0;
+            color: white;
+        }
+
+        .etiqueta {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(227, 38, 54, .15);
+            color: #ff6471;
+            border: 1px solid rgba(227, 38, 54, .45);
+            padding: 9px 14px;
+            border-radius: 30px;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 1.4px;
+            text-transform: uppercase;
+        }
+
+        .hero h1 {
+            font-size: clamp(54px, 8vw, 94px);
+            line-height: .94;
+            font-weight: 900;
+            margin: 27px 0;
+            text-transform: uppercase;
+        }
+
+        .hero h1 span {
+            color: var(--rojo);
+        }
+
+        .hero p {
+            color: #d4d4d4;
+            font-size: 16px;
+            line-height: 1.9;
+            max-width: 590px;
+        }
+
+        .seccion {
+            padding: 95px 0;
+        }
+
+        .subtitulo {
+            color: var(--rojo);
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .titulo-seccion {
+            font-size: clamp(36px, 5vw, 55px);
+            line-height: 1;
+            font-weight: 900;
+            text-transform: uppercase;
+            margin-top: 13px;
+        }
+
+        .texto-seccion {
+            color: #737373;
+            font-size: 14px;
+            line-height: 1.9;
+            max-width: 650px;
+            margin-top: 16px;
+        }
+
+        .tarjeta {
+            background: white;
+            border: 1px solid #e5e5e5;
+            border-radius: 13px;
+            overflow: hidden;
+            transition: .3s;
+            height: 100%;
+        }
+
+        .tarjeta:hover {
+            transform: translateY(-7px);
+            box-shadow: 0 18px 35px rgba(0,0,0,.10);
+            border-color: #f0a0a6;
+        }
+
+        .tarjeta-imagen {
+            height: 190px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .tarjeta-imagen img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: .5s;
+        }
+
+        .tarjeta:hover .tarjeta-imagen img {
+            transform: scale(1.06);
+        }
+
+        .icono-tarjeta {
+            width: 48px;
+            height: 48px;
+            background: var(--rojo);
+            color: white;
+            border-radius: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 19px;
+            margin-bottom: 17px;
+        }
+
+        .tarjeta h3 {
+            font-size: 25px;
+            font-weight: 800;
+            text-transform: uppercase;
+        }
+
+        .tarjeta p {
+            color: #737373;
+            font-size: 13px;
+            line-height: 1.8;
+        }
+
+        .enlace-tarjeta {
+            color: var(--rojo);
+            font-size: 12px;
+            font-weight: 900;
+            display: inline-flex;
+            gap: 8px;
+            align-items: center;
+            margin-top: 20px;
+        }
+
+        .sobre {
+            background: #111111;
+            color: white;
+        }
+
+        .sobre-imagen {
+            min-height: 410px;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 13px;
+        }
+
+        .sobre-texto {
+            color: #bdbdbd;
+            font-size: 14px;
+            line-height: 2;
+        }
+
+        .beneficio {
+            display: flex;
+            align-items: flex-start;
+            gap: 13px;
+            margin-top: 22px;
+        }
+
+        .beneficio i {
+            color: var(--rojo);
+            font-size: 19px;
+            margin-top: 3px;
+        }
+
+        .beneficio h3 {
+            font-size: 19px;
+            font-weight: 700;
+        }
+
+        .beneficio p {
+            color: #a3a3a3;
+            font-size: 12px;
+            line-height: 1.7;
+            margin-top: 3px;
+        }
+
+        .franja {
+            background: var(--rojo);
+            color: white;
+            padding: 70px 0;
+        }
+
+        .franja h2 {
+            font-size: clamp(35px, 5vw, 55px);
+            line-height: 1;
+            font-weight: 900;
+            text-transform: uppercase;
+        }
+
+        .paso {
+            position: relative;
+            background: white;
+            border: 1px solid #e5e5e5;
+            border-radius: 12px;
+            padding: 30px;
+            height: 100%;
+        }
+
+        .numero-paso {
+            font-family: 'Barlow Condensed', sans-serif;
+            font-size: 45px;
+            font-weight: 900;
+            color: var(--rojo);
+        }
+
+        footer {
+            background: #090909;
+            color: white;
+        }
+
+        .footer-link {
+            color: #a3a3a3;
+            font-size: 13px;
+            transition: .2s;
+        }
+
+        .footer-link:hover {
+            color: white;
+        }
+
+        #menuMovil {
+            display: none;
+        }
+
+        @media (max-width: 768px) {
+            .hero {
+                min-height: 590px;
+                background-position: 60% center;
+            }
+
+            .hero-contenido {
+                padding: 75px 0;
+            }
+
+            .seccion {
+                padding: 70px 0;
+            }
+
+            #menuEscritorio {
+                display: none;
+            }
+
+            #menuMovil.abierto {
+                display: flex;
+            }
+
+            .sobre-imagen {
+                min-height: 270px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<!-- ================================================== -->
+<!-- NAVEGACIÓN -->
+<!-- ================================================== -->
+
+<header class="navbar">
+    <div class="contenedor flex items-center justify-between py-4">
+
+        <a href="{% url 'inicio_publico' %}" class="logo text-white">
+            CHAMP<span>MANAGER</span>
+        </a>
+
+        <nav id="menuEscritorio" class="flex items-center gap-8">
+            <a href="#inicio" class="nav-link">Inicio</a>
+            <a href="#funcionalidades" class="nav-link">Funcionalidades</a>
+            <a href="#proyecto" class="nav-link">Sobre el proyecto</a>
+            <a href="#como-funciona" class="nav-link">Cómo funciona</a>
+        </nav>
+
+        <div class="hidden md:flex items-center gap-3">
+            {% if user.is_authenticated %}
+
+                {% if user.is_staff %}
+                    <a href="{% url 'indexadmin' %}" class="boton-rojo">
+                        <i class="fa-solid fa-gauge-high"></i>
+                        Ir al panel
+                    </a>
+                {% else %}
+                    <a href="{% url 'index' %}" class="boton-rojo">
+                        <i class="fa-solid fa-gauge-high"></i>
+                        Mi panel
+                    </a>
+                {% endif %}
+
+            {% else %}
+                <a href="{% url 'login' %}" class="nav-link">
+                    Iniciar sesión
+                </a>
+
+                <a href="{% url 'registrarse' %}" class="boton-rojo">
+                    <i class="fa-solid fa-user-plus"></i>
+                    Crear cuenta
+                </a>
+            {% endif %}
+        </div>
+
+        <button id="botonMenu"
+                class="md:hidden text-white text-2xl"
+                aria-label="Abrir menú"
+                aria-expanded="false">
+            <i class="fa-solid fa-bars"></i>
+        </button>
+    </div>
+
+    <nav id="menuMovil"
+         class="flex-col gap-5 px-6 pb-6">
+
+        <a href="#inicio" class="nav-link">Inicio</a>
+        <a href="#funcionalidades" class="nav-link">Funcionalidades</a>
+        <a href="#proyecto" class="nav-link">Sobre el proyecto</a>
+        <a href="#como-funciona" class="nav-link">Cómo funciona</a>
+
+        {% if user.is_authenticated %}
+
+            {% if user.is_staff %}
+                <a href="{% url 'indexadmin' %}" class="boton-rojo">
+                    Ir al panel
+                </a>
+            {% else %}
+                <a href="{% url 'index' %}" class="boton-rojo">
+                    Mi panel
+                </a>
+            {% endif %}
+
+        {% else %}
+            <a href="{% url 'login' %}" class="nav-link">
+                Iniciar sesión
+            </a>
+
+            <a href="{% url 'registrarse' %}" class="boton-rojo">
+                Crear cuenta
+            </a>
+        {% endif %}
+    </nav>
+</header>
+
+
+<!-- ================================================== -->
+<!-- PORTADA PRINCIPAL -->
+<!-- ================================================== -->
+
+<main>
+
+<section id="inicio" class="hero">
+    <div class="contenedor">
+        <div class="hero-contenido">
+
+            <div class="etiqueta">
+                <i class="fa-solid fa-futbol"></i>
+                Plataforma de gestión deportiva
+            </div>
+
+            <h1>
+                Gestiona tus<br>
+                campeonatos.<br>
+                <span>Vive el fútbol.</span>
+            </h1>
+
+            <p>
+                CHAMPMANAGER es una plataforma digital diseñada para
+                organizar, administrar y controlar campeonatos deportivos
+                desde un solo lugar. Gestiona equipos, jugadores, partidos,
+                resultados y estadísticas de manera sencilla.
+            </p>
+
+            <div class="flex flex-wrap gap-4 mt-9">
+
+                {% if user.is_authenticated %}
+
+                    {% if user.is_staff %}
+                        <a href="{% url 'indexadmin' %}" class="boton-rojo">
+                            Entrar a mi panel
+                            <i class="fa-solid fa-arrow-right"></i>
+                        </a>
+                    {% else %}
+                        <a href="{% url 'index' %}" class="boton-rojo">
+                            Entrar a mi panel
+                            <i class="fa-solid fa-arrow-right"></i>
+                        </a>
+                    {% endif %}
+
+                {% else %}
+                    <a href="{% url 'registrarse' %}" class="boton-rojo">
+                        Crear una cuenta
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                    <a href="{% url 'login' %}" class="boton-blanco">
+                        <i class="fa-solid fa-right-to-bracket"></i>
+                        Iniciar sesión
+                    </a>
+                {% endif %}
+
+            </div>
+
+            <div class="flex flex-wrap gap-8 mt-12 text-sm text-gray-300">
+
+                <div>
+                    <i class="fa-solid fa-trophy text-red-500 mr-2"></i>
+                    Campeonatos
+                </div>
+
+                <div>
+                    <i class="fa-solid fa-users text-red-500 mr-2"></i>
+                    Equipos y jugadores
+                </div>
+
+                <div>
+                    <i class="fa-solid fa-chart-line text-red-500 mr-2"></i>
+                    Estadísticas
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+</section>
+
+
+<!-- ================================================== -->
+<!-- FUNCIONALIDADES -->
+<!-- ================================================== -->
+
+<section id="funcionalidades" class="seccion bg-gray-50">
+
+    <div class="contenedor">
+
+        <div class="text-center mb-14">
+
+            <span class="subtitulo">
+                Todo lo que necesitas
+            </span>
+
+            <h2 class="titulo-seccion">
+                Una plataforma, múltiples herramientas
+            </h2>
+
+            <p class="texto-seccion mx-auto">
+                CHAMPMANAGER reúne las principales herramientas necesarias
+                para organizar y administrar una competición deportiva.
+                Conoce las funcionalidades que ofrece la plataforma.
+            </p>
+
+        </div>
+
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
+
+
+            <!-- CAMPEONATOS -->
+
+            <article class="tarjeta">
+
+                <div class="tarjeta-imagen">
+                    <img src="https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=900&q=85"
+                         alt="Trofeo de campeonato de fútbol"
+                         loading="lazy">
+                </div>
+
+                <div class="p-7">
+
+                    <div class="icono-tarjeta">
+                        <i class="fa-solid fa-trophy"></i>
+                    </div>
+
+                    <h3>Campeonatos</h3>
+
+                    <p>
+                        Crea y administra competiciones deportivas,
+                        organiza ligas y copas y controla su información
+                        general.
+                    </p>
+
+                    <a href="{% url 'login' %}" class="enlace-tarjeta">
+                        Conocer módulo
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                </div>
+            </article>
+
+
+            <!-- EQUIPOS -->
+
+            <article class="tarjeta">
+
+                <div class="tarjeta-imagen">
+                    <img src="https://images.unsplash.com/photo-1517466787929-bc90951d0974?auto=format&fit=crop&w=900&q=85"
+                         alt="Equipo de fútbol"
+                         loading="lazy">
+                </div>
+
+                <div class="p-7">
+
+                    <div class="icono-tarjeta">
+                        <i class="fa-solid fa-people-group"></i>
+                    </div>
+
+                    <h3>Equipos</h3>
+
+                    <p>
+                        Registra equipos participantes, administra sus
+                        datos y organiza la información de cada plantilla.
+                    </p>
+
+                    <a href="{% url 'login' %}" class="enlace-tarjeta">
+                        Conocer módulo
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                </div>
+            </article>
+
+
+            <!-- JUGADORES -->
+
+            <article class="tarjeta">
+
+                <div class="tarjeta-imagen">
+                    <img src="https://www.uautonoma.cl/content/uploads/2015/06/Seleccion-chilena1.jpg"
+                         alt="Jugadores de fútbol en el campo"
+                         loading="lazy">
+                </div>
+
+                <div class="p-7">
+
+                    <div class="icono-tarjeta">
+                        <i class="fa-solid fa-user-group"></i>
+                    </div>
+
+                    <h3>Jugadores</h3>
+
+                    <p>
+                        Gestiona los integrantes de cada equipo y consulta
+                        la información individual de los deportistas.
+                    </p>
+
+                    <a href="{% url 'login' %}" class="enlace-tarjeta">
+                        Conocer módulo
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                </div>
+            </article>
+
+
+            <!-- PARTIDOS -->
+
+            <article class="tarjeta">
+
+                <div class="tarjeta-imagen">
+                    <img src="https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=900&q=85"
+                         alt="Partido de fútbol"
+                         loading="lazy">
+                </div>
+
+                <div class="p-7">
+
+                    <div class="icono-tarjeta">
+                        <i class="fa-solid fa-futbol"></i>
+                    </div>
+
+                    <h3>Partidos</h3>
+
+                    <p>
+                        Organiza encuentros, registra resultados y gestiona
+                        los acontecimientos de cada partido.
+                    </p>
+
+                    <a href="{% url 'login' %}" class="enlace-tarjeta">
+                        Conocer módulo
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                </div>
+            </article>
+
+
+            <!-- ESTADÍSTICAS -->
+
+            <article class="tarjeta">
+
+                <div class="tarjeta-imagen">
+                    <img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRpJB-TtxCyQc5_JfFdeTtjFjDdObqjOWeMMEhwky7Efn5AN4bvqYaRpI8&s=10"
+                         alt="Estadio de fútbol"
+                         loading="lazy">
+                </div>
+
+                <div class="p-7">
+
+                    <div class="icono-tarjeta">
+                        <i class="fa-solid fa-chart-column"></i>
+                    </div>
+
+                    <h3>Estadísticas</h3>
+
+                    <p>
+                        Consulta el rendimiento de los equipos y jugadores,
+                        incluyendo goles, asistencias y resultados.
+                    </p>
+
+                    <a href="{% url 'login' %}" class="enlace-tarjeta">
+                        Conocer módulo
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                </div>
+            </article>
+
+
+            <!-- SANCIONES -->
+
+            <article class="tarjeta">
+
+                <div class="tarjeta-imagen">
+                    <img src="https://images.unsplash.com/photo-1518604666860-9ed391f76460?auto=format&fit=crop&w=900&q=85"
+                         alt="Árbitro en un partido de fútbol"
+                         loading="lazy">
+                </div>
+
+                <div class="p-7">
+
+                    <div class="icono-tarjeta">
+                        <i class="fa-solid fa-clipboard-list"></i>
+                    </div>
+
+                    <h3>Sanciones</h3>
+
+                    <p>
+                        Mantén un registro disciplinario de tarjetas
+                        amarillas, rojas y sanciones de los jugadores.
+                    </p>
+
+                    <a href="{% url 'login' %}" class="enlace-tarjeta">
+                        Conocer módulo
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                </div>
+            </article>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- ================================================== -->
+<!-- SOBRE EL PROYECTO -->
+<!-- ================================================== -->
+
+<section id="proyecto" class="seccion sobre">
+
+    <div class="contenedor">
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-14 items-center">
+
+            <div>
+
+                <span class="subtitulo">
+                    Conoce CHAMPMANAGER
+                </span>
+
+                <h2 class="titulo-seccion text-white">
+                    Más que gestionar partidos, organizamos el deporte.
+                </h2>
+
+                <p class="sobre-texto mt-7">
+                    CHAMPMANAGER nace como un proyecto orientado a
+                    facilitar la organización y administración de
+                    campeonatos deportivos mediante una plataforma web
+                    centralizada.
+                </p>
+
+                <p class="sobre-texto mt-4">
+                    Su propósito es reunir en un solo sistema la gestión
+                    de campeonatos, equipos, jugadores, partidos,
+                    estadísticas y sanciones, reduciendo el trabajo
+                    administrativo y facilitando el acceso a la
+                    información.
+                </p>
+
+
+                <div class="beneficio">
+
+                    <i class="fa-solid fa-circle-check"></i>
+
+                    <div>
+                        <h3>Información centralizada</h3>
+                        <p>
+                            Los datos de la competición se organizan
+                            dentro de una misma plataforma.
+                        </p>
+                    </div>
+
+                </div>
+
+
+                <div class="beneficio">
+
+                    <i class="fa-solid fa-circle-check"></i>
+
+                    <div>
+                        <h3>Gestión organizada</h3>
+                        <p>
+                            Facilita el control de equipos, jugadores,
+                            partidos y resultados.
+                        </p>
+                    </div>
+
+                </div>
+
+
+                <div class="beneficio">
+
+                    <i class="fa-solid fa-circle-check"></i>
+
+                    <div>
+                        <h3>Acceso según el usuario</h3>
+                        <p>
+                            Cada perfil dispone de funcionalidades
+                            según sus permisos dentro del sistema.
+                        </p>
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <div>
+
+                <img class="sobre-imagen"
+                     src="https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1200&q=85"
+                     alt="Estadio y competición de fútbol"
+                     loading="lazy">
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- ================================================== -->
+<!-- CÓMO FUNCIONA -->
+<!-- ================================================== -->
+
+<section id="como-funciona" class="seccion bg-gray-50">
+
+    <div class="contenedor">
+
+        <div class="text-center mb-14">
+
+            <span class="subtitulo">
+                Comienza a utilizar la plataforma
+            </span>
+
+            <h2 class="titulo-seccion">
+                ¿Cómo funciona?
+            </h2>
+
+            <p class="texto-seccion mx-auto">
+                Acceder a CHAMPMANAGER es sencillo.
+                Sigue estos pasos para comenzar.
+            </p>
+
+        </div>
+
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-7">
+
+
+            <div class="paso">
+
+                <div class="numero-paso">01</div>
+
+                <div class="icono-tarjeta">
+                    <i class="fa-solid fa-user-plus"></i>
+                </div>
+
+                <h3 class="text-2xl font-bold uppercase">
+                    Crea tu cuenta
+                </h3>
+
+                <p class="text-gray-500 text-sm leading-7 mt-3">
+                    Regístrate en la plataforma para solicitar acceso
+                    y comenzar a utilizar sus funcionalidades.
+                </p>
+
+            </div>
+
+
+            <div class="paso">
+
+                <div class="numero-paso">02</div>
+
+                <div class="icono-tarjeta">
+                    <i class="fa-solid fa-right-to-bracket"></i>
+                </div>
+
+                <h3 class="text-2xl font-bold uppercase">
+                    Inicia sesión
+                </h3>
+
+                <p class="text-gray-500 text-sm leading-7 mt-3">
+                    Accede con tus credenciales y utiliza las opciones
+                    disponibles según tu perfil y permisos.
+                </p>
+
+            </div>
+
+
+            <div class="paso">
+
+                <div class="numero-paso">03</div>
+
+                <div class="icono-tarjeta">
+                    <i class="fa-solid fa-futbol"></i>
+                </div>
+
+                <h3 class="text-2xl font-bold uppercase">
+                    Gestiona el deporte
+                </h3>
+
+                <p class="text-gray-500 text-sm leading-7 mt-3">
+                    Consulta la información de campeonatos, equipos,
+                    jugadores, encuentros y estadísticas.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- ================================================== -->
+<!-- LLAMADO A LA ACCIÓN -->
+<!-- ================================================== -->
+
+<section class="franja">
+
+    <div class="contenedor text-center">
+
+        <span class="text-white text-xs font-black tracking-widest uppercase">
+            CHAMPMANAGER
+        </span>
+
+        <h2 class="mt-4">
+            El próximo campeonato comienza aquí.
+        </h2>
+
+        <p class="text-white text-sm mt-5 max-w-2xl mx-auto leading-7">
+            Forma parte de una plataforma diseñada para mejorar
+            la organización y gestión de las competiciones deportivas.
+        </p>
+
+        <div class="flex flex-wrap justify-center gap-4 mt-9">
+
+            {% if user.is_authenticated %}
+
+                {% if user.is_staff %}
+                    <a href="{% url 'indexadmin' %}" class="boton-blanco">
+                        Ir al panel
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+                {% else %}
+                    <a href="{% url 'index' %}" class="boton-blanco">
+                        Ir a mi panel
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+                {% endif %}
+
+            {% else %}
+                <a href="{% url 'registrarse' %}" class="boton-blanco">
+                    Crear mi cuenta
+                    <i class="fa-solid fa-user-plus"></i>
+                </a>
+
+                <a href="{% url 'login' %}"
+                   class="border border-white text-white px-6 py-3 rounded-lg font-bold text-sm hover:bg-white hover:text-red-600 transition">
+                    Iniciar sesión
+                </a>
+            {% endif %}
+
+        </div>
+
+    </div>
+
+</section>
+
+</main>
+
+
+<!-- ================================================== -->
+<!-- FOOTER -->
+<!-- ================================================== -->
+
+<footer class="pt-14 pb-7">
+
+    <div class="contenedor">
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-12 pb-12">
+
+            <div>
+
+                <a href="{% url 'inicio_publico' %}"
+                   class="logo text-white">
+                    CHAMP<span>MANAGER</span>
+                </a>
+
+                <p class="text-gray-400 text-sm leading-7 mt-5 max-w-sm">
+                    Plataforma digital orientada a la organización,
+                    administración y gestión de campeonatos deportivos.
+                </p>
+
+            </div>
+
+
+            <div>
+
+                <h3 class="text-xl font-bold uppercase mb-5">
+                    Navegación
+                </h3>
+
+                <div class="flex flex-col gap-4">
+
+                    <a href="#inicio" class="footer-link">Inicio</a>
+                    <a href="#funcionalidades" class="footer-link">Funcionalidades</a>
+                    <a href="#proyecto" class="footer-link">Sobre el proyecto</a>
+                    <a href="#como-funciona" class="footer-link">Cómo funciona</a>
+
+                </div>
+
+            </div>
+
+
+            <div>
+
+                <h3 class="text-xl font-bold uppercase mb-5">
+                    Acceso
+                </h3>
+
+                <div class="flex flex-col gap-4">
+
+                    {% if user.is_authenticated %}
+
+                        {% if user.is_staff %}
+                            <a href="{% url 'indexadmin' %}" class="footer-link">
+                                Panel administrador
+                            </a>
+                        {% else %}
+                            <a href="{% url 'index' %}" class="footer-link">
+                                Panel delegado
+                            </a>
+                        {% endif %}
+
+                    {% else %}
+                        <a href="{% url 'login' %}" class="footer-link">
+                            Iniciar sesión
+                        </a>
+
+                        <a href="{% url 'registrarse' %}" class="footer-link">
+                            Crear cuenta
+                        </a>
+                    {% endif %}
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <div class="border-t border-gray-800 pt-7 flex flex-col md:flex-row justify-between gap-4">
+
+            <p class="text-gray-500 text-xs">
+                © {% now "Y" %} CHAMPMANAGER. Todos los derechos reservados.
+            </p>
+
+            <p class="text-gray-500 text-xs">
+                Plataforma de gestión deportiva.
+            </p>
+
+        </div>
+
+    </div>
+
+</footer>
+
+
+<!-- ================================================== -->
+<!-- JAVASCRIPT -->
+<!-- ================================================== -->
+
+<script>
+    const botonMenu = document.getElementById("botonMenu");
+    const menuMovil = document.getElementById("menuMovil");
+
+    botonMenu.addEventListener("click", function () {
+        menuMovil.classList.toggle("abierto");
+
+        const abierto = menuMovil.classList.contains("abierto");
+
+        botonMenu.setAttribute("aria-expanded", abierto);
+
+        botonMenu.innerHTML = abierto
+            ? '<i class="fa-solid fa-xmark"></i>'
+            : '<i class="fa-solid fa-bars"></i>';
+    });
+
+    document.querySelectorAll("#menuMovil a").forEach(function (enlace) {
+        enlace.addEventListener("click", function () {
+            menuMovil.classList.remove("abierto");
+            botonMenu.setAttribute("aria-expanded", "false");
+            botonMenu.innerHTML = '<i class="fa-solid fa-bars"></i>';
+        });
+    });
+</script>
+
+</body>
+</html>

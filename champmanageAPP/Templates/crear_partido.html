@@ -1,0 +1,975 @@
+```html
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registrar partido | CHAMPMANAGER</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #f5f7fb;
+        }
+
+        .sidebar {
+            background: #111827;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 11px 14px;
+            border-radius: 10px;
+            color: #cbd5e1;
+            text-decoration: none;
+            transition: background .2s, color .2s;
+        }
+
+        .nav-link:hover,
+        .nav-link.active {
+            background: #dc2626;
+            color: white;
+        }
+
+        .section-card {
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            box-shadow: 0 3px 12px rgba(15, 23, 42, .025);
+        }
+
+        .field {
+            width: 100%;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 12px 14px;
+            background: white;
+            color: #0f172a;
+            outline: none;
+            font-size: 14px;
+            transition: border-color .2s, box-shadow .2s;
+        }
+
+        .field:focus {
+            border-color: #dc2626;
+            box-shadow: 0 0 0 3px rgba(220, 38, 38, .10);
+        }
+
+        .form-label {
+            display: block;
+            margin-bottom: 8px;
+            color: #374151;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .primary-btn,
+        .secondary-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px 18px;
+            border-radius: 9px;
+            font-size: 13px;
+            font-weight: 700;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background .2s;
+        }
+
+        .primary-btn {
+            background: #dc2626;
+            color: white;
+            border: none;
+        }
+
+        .primary-btn:hover {
+            background: #b91c1c;
+        }
+
+        .secondary-btn {
+            background: white;
+            color: #475569;
+            border: 1px solid #e5e7eb;
+        }
+
+        .secondary-btn:hover {
+            background: #f9fafb;
+        }
+
+        .message {
+            border-radius: 12px;
+            border: 1px solid;
+            padding: 13px 16px;
+            font-size: 14px;
+        }
+
+        .message.success {
+            background: #f0fdf4;
+            border-color: #bbf7d0;
+            color: #166534;
+        }
+
+        .message.error {
+            background: #fef2f2;
+            border-color: #fecaca;
+            color: #991b1b;
+        }
+
+        .message.info {
+            background: #eff6ff;
+            border-color: #bfdbfe;
+            color: #1e40af;
+        }
+
+        .team-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 16px;
+            background: #f9fafb;
+        }
+
+        .assignment-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 16px;
+            background: #ffffff;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        @media (max-width: 767px) {
+            .sidebar {
+                width: 100%;
+                position: relative;
+            }
+        }
+    </style>
+</head>
+
+<body class="text-gray-800">
+
+<div class="min-h-screen md:flex">
+
+    <!-- BARRA LATERAL -->
+    <aside class="sidebar text-white w-full md:w-64 md:min-h-screen md:fixed md:inset-y-0 md:left-0 z-20">
+
+        <div class="px-6 py-6 border-b border-gray-700">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-red-600 flex items-center justify-center">
+                    <i class="fa-solid fa-trophy text-xl"></i>
+                </div>
+
+                <div>
+                    <h1 class="text-xl font-extrabold tracking-tight">
+                        CHAMP<span class="text-red-500">MANAGER</span>
+                    </h1>
+                    <p class="text-xs text-gray-400 mt-1">
+                        Ligas Deportivas del Maule
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <nav class="p-4 space-y-2">
+
+            <p class="text-xs uppercase tracking-widest text-gray-500 px-3 py-2">
+                Principal
+            </p>
+
+            <a href="{% url 'index' %}" class="nav-link">
+                <i class="fa-solid fa-house w-5"></i>
+                Inicio
+            </a>
+
+            {% if user.is_authenticated %}
+
+                <a href="{% url 'campeonatos' %}" class="nav-link">
+                    <i class="fa-solid fa-trophy w-5"></i>
+                    Campeonatos
+                </a>
+
+                <a href="{% url 'equipos' %}" class="nav-link">
+                    <i class="fa-solid fa-shield-halved w-5"></i>
+                    Equipos
+                </a>
+
+                <a href="{% url 'jugadores' %}" class="nav-link">
+                    <i class="fa-solid fa-users w-5"></i>
+                    Jugadores
+                </a>
+
+                <a href="{% url 'partidos' %}" class="nav-link active" aria-current="page">
+                    <i class="fa-solid fa-futbol w-5"></i>
+                    Partidos
+                </a>
+
+                <a href="{% url 'estadisticas' %}" class="nav-link">
+                    <i class="fa-solid fa-chart-column w-5"></i>
+                    Estadísticas
+                </a>
+
+                <a href="{% url 'sanciones' %}" class="nav-link">
+                    <i class="fa-solid fa-rectangle-list w-5"></i>
+                    Sanciones
+                </a>
+
+            {% else %}
+
+                <div class="mt-3 rounded-xl border border-gray-700 bg-gray-800 p-4">
+                    <i class="fa-solid fa-lock text-red-400"></i>
+
+                    <p class="mt-2 text-sm font-semibold text-white">
+                        Módulos bloqueados
+                    </p>
+
+                    <p class="mt-1 text-xs leading-5 text-gray-400">
+                        Inicia sesión para utilizar los módulos del sistema.
+                    </p>
+
+                    <a href="{% url 'login' %}"
+                       class="mt-3 block rounded-lg bg-red-600 px-3 py-2 text-center text-sm font-semibold text-white hover:bg-red-700">
+                        <i class="fa-solid fa-right-to-bracket mr-1"></i>
+                        Iniciar sesión
+                    </a>
+
+                    <a href="{% url 'registrarse' %}"
+                       class="mt-2 block rounded-lg border border-gray-600 px-3 py-2 text-center text-sm font-semibold text-white hover:bg-gray-700">
+                        <i class="fa-solid fa-user-plus mr-1"></i>
+                        Crear cuenta
+                    </a>
+                </div>
+
+            {% endif %}
+
+            {% if user.is_authenticated and user.is_staff %}
+                <div class="pt-5">
+                    <p class="text-xs uppercase tracking-widest text-gray-500 px-3 py-2">
+                        Administración
+                    </p>
+
+                    <a href="{% url 'admin_panel' %}" class="nav-link">
+                        <i class="fa-solid fa-gear w-5"></i>
+                        Administrar sistema
+                    </a>
+
+                    <a href="{% url 'recursos_deportivos' %}" class="nav-link">
+                        <i class="fa-solid fa-clipboard-list w-5"></i>
+                        Recursos deportivos
+                    </a>
+                </div>
+            {% endif %}
+
+        </nav>
+
+        <!-- USUARIO -->
+        <div class="px-5 py-5 border-t border-gray-700 mt-2">
+
+            {% if user.is_authenticated %}
+
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center">
+                        <i class="fa-solid fa-user"></i>
+                    </div>
+
+                    <div class="min-w-0">
+                        <p class="text-sm font-semibold truncate">
+                            {{ user.get_full_name|default:user.username }}
+                        </p>
+
+                        <p class="text-xs text-gray-400">
+                            {% if user.is_superuser %}
+                                Superadministrador
+                            {% elif user.is_staff %}
+                                Administrador
+                            {% else %}
+                                Delegado
+                            {% endif %}
+                        </p>
+                    </div>
+                </div>
+
+                <form method="post" action="{% url 'logout' %}" class="mt-4">
+                    {% csrf_token %}
+
+                    <button type="submit"
+                            class="w-full rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-white">
+                        <i class="fa-solid fa-right-from-bracket mr-2"></i>
+                        Cerrar sesión
+                    </button>
+                </form>
+
+            {% else %}
+
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center">
+                        <i class="fa-solid fa-user-lock"></i>
+                    </div>
+
+                    <div>
+                        <p class="text-sm font-semibold">Invitado</p>
+                        <p class="text-xs text-gray-400">Sesión no iniciada</p>
+                    </div>
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="flex-1 min-w-0 md:ml-64">
+
+        <!-- CABECERA -->
+        <header class="bg-white border-b border-gray-200 px-5 md:px-8 py-4">
+
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+
+                <div>
+                    <p class="text-sm text-gray-500">
+                        Ligas Deportivas del Maule / Partidos / Registrar
+                    </p>
+
+                    <h2 class="text-2xl font-extrabold text-gray-900 mt-1">
+                        Registrar partido
+                    </h2>
+
+                    <p class="text-sm text-gray-500 mt-1">
+                        Registra un encuentro, selecciona los equipos y define su programación.
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-3">
+
+                    <div class="hidden sm:block text-right">
+                        <p class="text-sm font-semibold">Sistema de gestión</p>
+                        <p class="text-xs text-gray-500">Django · AWS RDS MySQL</p>
+                    </div>
+
+                    <a href="{% url 'partidos' %}" class="secondary-btn">
+                        <i class="fa-solid fa-arrow-left"></i>
+                        Volver
+                    </a>
+
+                </div>
+
+            </div>
+
+        </header>
+
+        <div class="p-5 md:p-8 space-y-8">
+
+            <!-- MENSAJES -->
+            {% if messages %}
+                <div class="space-y-2">
+
+                    {% for message in messages %}
+
+                        <div class="message
+                            {% if 'success' in message.tags %}
+                                success
+                            {% elif 'error' in message.tags %}
+                                error
+                            {% else %}
+                                info
+                            {% endif %}">
+
+                            {{ message }}
+
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+            {% endif %}
+
+            <!-- FORMULARIO -->
+            <section>
+
+                <div class="mb-4">
+                    <h3 class="text-lg font-bold">
+                        Información del encuentro
+                    </h3>
+
+                    <p class="text-sm text-gray-500 mt-1">
+                        Completa los datos del partido. Los campos marcados con * son obligatorios.
+                    </p>
+                </div>
+
+                <div class="section-card p-5 md:p-8">
+
+                    <form method="post"
+                          action="{% url 'crear_partido' %}"
+                          id="formCrearPartido">
+
+                        {% csrf_token %}
+
+                        <!-- ERRORES DE VALIDACIÓN DJANGO -->
+                        {% if form.errors %}
+                            <div class="message error mb-6">
+                                <p class="font-bold mb-2">
+                                    <i class="fa-solid fa-circle-exclamation mr-1"></i>
+                                    No se pudo guardar el partido.
+                                </p>
+
+                                <p class="mb-2">
+                                    Revisa los siguientes errores:
+                                </p>
+
+                                {{ form.errors }}
+                            </div>
+                        {% endif %}
+
+                        <!-- CAMPEONATO -->
+                        <div class="mb-6">
+
+                            <label for="id_campeonato" class="form-label">
+                                <i class="fa-solid fa-trophy text-red-600 mr-1"></i>
+                                Campeonato *
+                            </label>
+
+                            <select id="id_campeonato"
+                                    name="id_campeonato"
+                                    class="field"
+                                    required>
+
+                                <option value="">
+                                    Selecciona un campeonato
+                                </option>
+
+                                {% for campeonato in campeonatos %}
+                                <option
+                                    value="{{ campeonato.id_campeonato }}"
+                                    data-tipo="{{ campeonato.tipo }}"
+                                    {% if request.POST.id_campeonato == campeonato.id_campeonato|stringformat:"s" %}selected{% endif %}
+                                >
+                                    {{ campeonato.nombre }}
+                                </option>
+                                {% endfor %}
+
+                            </select>
+
+                            <p class="text-xs text-gray-500 mt-2">
+                                Los equipos disponibles se filtrarán según el campeonato seleccionado.
+                            </p>
+
+                        </div>
+
+                        <!-- EQUIPOS -->
+                        <div class="mb-6">
+
+                            <h4 class="text-sm font-bold text-gray-800 mb-3">
+                                <i class="fa-solid fa-shield-halved text-red-600 mr-1"></i>
+                                Equipos participantes
+                            </h4>
+
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+                                <!-- EQUIPO LOCAL -->
+                                <div class="team-card">
+
+                                    <label for="equipo_local" class="form-label">
+                                        <i class="fa-solid fa-house text-red-600 mr-1"></i>
+                                        Equipo local *
+                                    </label>
+
+                                    <select id="equipo_local"
+                                            name="equipo_local"
+                                            class="field"
+                                            required>
+
+                                        <option value="">
+                                            Selecciona el equipo local
+                                        </option>
+
+                                        {% for inscripcion in inscripciones_equipos %}
+
+                                            <option
+                                                value="{{ inscripcion.equipo.id_equipo }}"
+                                                data-campeonato="{{ inscripcion.campeonato.id_campeonato }}"
+                                                {% if request.POST.equipo_local == inscripcion.equipo.id_equipo|stringformat:"s" %}selected{% endif %}
+                                            >
+                                                {{ inscripcion.equipo.nombre }}
+                                            </option>
+
+                                        {% endfor %}
+
+                                    </select>
+
+                                </div>
+
+                                <!-- EQUIPO VISITANTE -->
+                                <div class="team-card">
+
+                                    <label for="equipo_visitante" class="form-label">
+                                        <i class="fa-solid fa-plane text-blue-600 mr-1"></i>
+                                        Equipo visitante *
+                                    </label>
+
+                                    <select id="equipo_visitante"
+                                            name="equipo_visitante"
+                                            class="field"
+                                            required>
+
+                                        <option value="">
+                                            Selecciona el equipo visitante
+                                        </option>
+
+                                        {% for inscripcion in inscripciones_equipos %}
+
+                                            <option
+                                                value="{{ inscripcion.equipo.id_equipo }}"
+                                                data-campeonato="{{ inscripcion.campeonato.id_campeonato }}"
+                                                {% if request.POST.equipo_visitante == inscripcion.equipo.id_equipo|stringformat:"s" %}selected{% endif %}
+                                            >
+                                                {{ inscripcion.equipo.nombre }}
+                                            </option>
+
+                                        {% endfor %}
+
+                                    </select>
+
+                                </div>
+
+                            </div>
+
+                            <p id="avisoEquipos" class="text-xs text-amber-600 mt-3" hidden>
+                                <i class="fa-solid fa-triangle-exclamation mr-1"></i>
+                                El equipo local y el visitante deben ser diferentes.
+                            </p>
+
+                            <p id="avisoSinEquipos" class="text-xs text-red-600 mt-3" hidden>
+                                <i class="fa-solid fa-circle-exclamation mr-1"></i>
+                                No hay equipos inscritos en este campeonato.
+                            </p>
+
+                        </div>
+
+                        <!-- FASE DEL CAMPEONATO -->
+                        <div class="border-t border-gray-200 pt-6 mt-6">
+
+                            <h4 class="text-sm font-bold text-gray-800 mb-4">
+                                <i class="fa-solid fa-trophy text-red-600 mr-1"></i>
+                                Fase del campeonato
+                            </h4>
+
+                            <div>
+                                <label for="ronda" class="form-label">
+                                    Ronda del partido *
+                                </label>
+
+                                <select
+                                    id="ronda"
+                                    name="ronda"
+                                    class="field"
+                                    required
+                                >
+                                    <option value="">Selecciona la ronda</option>
+
+                                    <option value="dieciseisavos"
+                                        {% if request.POST.ronda == "dieciseisavos" %}selected{% endif %}>
+                                        Dieciseisavos de final
+                                    </option>
+
+                                    <option value="octavos"
+                                        {% if request.POST.ronda == "octavos" %}selected{% endif %}>
+                                        Octavos de final
+                                    </option>
+
+                                    <option value="cuartos"
+                                        {% if request.POST.ronda == "cuartos" %}selected{% endif %}>
+                                        Cuartos de final
+                                    </option>
+
+                                    <option value="semifinal"
+                                        {% if request.POST.ronda == "semifinal" %}selected{% endif %}>
+                                        Semifinal
+                                    </option>
+
+                                    <option value="final"
+                                        {% if request.POST.ronda == "final" %}selected{% endif %}>
+                                        Final
+                                    </option>
+
+                                    <option value="liga"
+                                        {% if request.POST.ronda == "liga" %}selected{% endif %}>
+                                        Liga
+                                    </option>
+                                </select>
+
+                                <p class="text-xs text-gray-500 mt-2">
+                                    Selecciona la fase correspondiente al encuentro.
+                                </p>
+                            </div>
+
+                        </div>
+
+                        <!-- FECHA Y HORA -->
+                        <div class="border-t border-gray-200 pt-6 mt-6">
+
+                            <h4 class="text-sm font-bold text-gray-800 mb-4">
+                                <i class="fa-solid fa-calendar-days text-red-600 mr-1"></i>
+                                Programación del partido
+                            </h4>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+                                <div>
+                                    <label for="fecha" class="form-label">
+                                        Fecha del partido *
+                                    </label>
+
+                                    <input
+                                        type="date"
+                                        id="fecha"
+                                        name="fecha"
+                                        class="field"
+                                        value="{{ request.POST.fecha|default:'' }}"
+                                        required
+                                    >
+                                </div>
+
+                                <div>
+                                    <label for="hora" class="form-label">
+                                        Hora del partido *
+                                    </label>
+
+                                    <input
+                                        type="time"
+                                        id="hora"
+                                        name="hora"
+                                        class="field"
+                                        value="{{ request.POST.hora|default:'' }}"
+                                        required
+                                    >
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                        <!-- ÁRBITRO Y CANCHA -->
+                        <div class="border-t border-gray-200 pt-6 mt-6">
+
+                            <h4 class="text-sm font-bold text-gray-800 mb-4">
+                                <i class="fa-solid fa-clipboard-list text-red-600 mr-1"></i>
+                                Asignación del encuentro
+                            </h4>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+                                <!-- ÁRBITRO -->
+                                <div class="assignment-card">
+
+                                    <label for="arbitro" class="form-label">
+                                        <i class="fa-solid fa-user-tie text-red-600 mr-1"></i>
+                                        Árbitro
+                                    </label>
+
+                                    <select id="arbitro"
+                                            name="arbitro"
+                                            class="field">
+
+                                        <option value="">
+                                            Sin árbitro asignado
+                                        </option>
+
+                                        {% for arbitro in arbitros %}
+                                            <option value="{{ arbitro.id_arbitro }}"
+                                                {% if request.POST.arbitro == arbitro.id_arbitro|stringformat:"s" %}selected{% endif %}>
+                                                {{ arbitro.nombre }} {{ arbitro.apellido }}
+                                            </option>
+                                        {% endfor %}
+
+                                    </select>
+
+                                    {% if not arbitros %}
+                                        <p class="text-xs text-amber-600 mt-2">
+                                            <i class="fa-solid fa-circle-info mr-1"></i>
+                                            Todavía no hay árbitros registrados.
+                                        </p>
+                                    {% endif %}
+
+                                </div>
+
+                                <!-- CANCHA -->
+                                <div class="assignment-card">
+
+                                    <label for="cancha" class="form-label">
+                                        <i class="fa-solid fa-location-dot text-red-600 mr-1"></i>
+                                        Cancha
+                                    </label>
+
+                                    <select id="cancha"
+                                            name="cancha"
+                                            class="field">
+
+                                        <option value="">
+                                            Sin cancha asignada
+                                        </option>
+
+                                        {% for cancha in canchas %}
+                                            <option value="{{ cancha.id_cancha }}"
+                                                {% if request.POST.cancha == cancha.id_cancha|stringformat:"s" %}selected{% endif %}>
+                                                {{ cancha.nombre }}
+                                                {% if cancha.ubicacion %}
+                                                    — {{ cancha.ubicacion }}
+                                                {% endif %}
+                                            </option>
+                                        {% endfor %}
+
+                                    </select>
+
+                                    {% if not canchas %}
+                                        <p class="text-xs text-amber-600 mt-2">
+                                            <i class="fa-solid fa-circle-info mr-1"></i>
+                                            Todavía no hay canchas registradas.
+                                        </p>
+                                    {% endif %}
+
+                                </div>
+
+                            </div>
+
+                            <p class="text-xs text-gray-500 mt-3">
+                                La asignación de árbitro y cancha es opcional. Puedes completarla ahora o posteriormente.
+                            </p>
+
+                        </div>
+
+                        <!-- BOTONES -->
+                        <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 border-t border-gray-200 pt-6 mt-8">
+
+                            <a href="{% url 'partidos' %}" class="secondary-btn">
+                                <i class="fa-solid fa-xmark"></i>
+                                Cancelar
+                            </a>
+
+                            <button type="submit" class="primary-btn">
+                                <i class="fa-solid fa-floppy-disk"></i>
+                                Registrar partido
+                            </button>
+
+                        </div>
+
+                    </form>
+
+                </div>
+
+            </section>
+
+            <!-- PIE DE PÁGINA -->
+            <footer class="border-t border-gray-200 pt-5 pb-2">
+
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-sm text-gray-500">
+
+                    <p>
+                        © {% now "Y" %} CHAMPMANAGER · Ligas Deportivas del Maule
+                    </p>
+
+                    <p>
+                        Plataforma desarrollada con Django y AWS RDS MySQL.
+                    </p>
+
+                </div>
+
+            </footer>
+
+        </div>
+
+    </main>
+
+</div>
+
+<!-- FILTRADO Y VALIDACIÓN DE EQUIPOS -->
+<script>
+
+    const campeonato = document.getElementById("id_campeonato");
+    const local = document.getElementById("equipo_local");
+    const visitante = document.getElementById("equipo_visitante");
+    const formulario = document.getElementById("formCrearPartido");
+
+    const avisoEquipos = document.getElementById("avisoEquipos");
+    const avisoSinEquipos = document.getElementById("avisoSinEquipos");
+
+    const ronda = document.getElementById("ronda");
+
+    function filtrarRondas() {
+
+        const opcionCampeonato =
+            campeonato.options[campeonato.selectedIndex];
+
+        const tipoCampeonato =
+            opcionCampeonato?.dataset.tipo || "";
+
+        Array.from(ronda.options).forEach(option => {
+
+            if (!option.value) {
+                option.hidden = false;
+                option.disabled = false;
+                return;
+            }
+
+            const esRondaValida =
+                (tipoCampeonato === "copa" && option.value !== "liga") ||
+                (tipoCampeonato === "liga" && option.value === "liga");
+
+            option.hidden = !esRondaValida;
+            option.disabled = !esRondaValida;
+
+            if (!esRondaValida && option.selected) {
+                ronda.value = "";
+            }
+
+        });
+
+    }
+
+
+    function filtrarEquipos() {
+
+        const idCampeonato = campeonato.value;
+
+        [local, visitante].forEach(select => {
+
+            Array.from(select.options).forEach(option => {
+
+                if (!option.value) {
+                    option.hidden = false;
+                    option.disabled = false;
+                    return;
+                }
+
+                const perteneceAlCampeonato =
+                    idCampeonato !== "" &&
+                    option.dataset.campeonato === idCampeonato;
+
+                option.hidden = !perteneceAlCampeonato;
+                option.disabled = !perteneceAlCampeonato;
+
+                if (!perteneceAlCampeonato && option.selected) {
+                    select.value = "";
+                }
+
+            });
+
+        });
+
+        actualizarEquipos();
+
+        const equiposDisponibles = Array.from(local.options).filter(option => {
+            return option.value !== "" && !option.hidden;
+        });
+
+        avisoSinEquipos.hidden =
+            idCampeonato === "" || equiposDisponibles.length > 0;
+
+    }
+
+    function actualizarEquipos() {
+
+        Array.from(local.options).forEach(option => {
+
+            if (!option.value) return;
+
+            option.disabled =
+                option.hidden ||
+                option.value === visitante.value;
+
+        });
+
+        Array.from(visitante.options).forEach(option => {
+
+            if (!option.value) return;
+
+            option.disabled =
+                option.hidden ||
+                option.value === local.value;
+
+        });
+
+        const equiposIguales =
+            local.value !== "" &&
+            visitante.value !== "" &&
+            local.value === visitante.value;
+
+        avisoEquipos.hidden = !equiposIguales;
+
+        local.setCustomValidity(
+            equiposIguales
+                ? "El equipo local debe ser diferente del visitante."
+                : ""
+        );
+
+        visitante.setCustomValidity(
+            equiposIguales
+                ? "El equipo visitante debe ser diferente del local."
+                : ""
+        );
+
+    }
+
+    campeonato.addEventListener("change", function() {
+
+        local.value = "";
+        visitante.value = "";
+
+        filtrarEquipos();
+        filtrarRondas();
+
+    });
+
+    local.addEventListener("change", actualizarEquipos);
+
+    visitante.addEventListener("change", actualizarEquipos);
+
+    formulario.addEventListener("submit", function(event) {
+
+        actualizarEquipos();
+
+        if (!campeonato.value) {
+            event.preventDefault();
+            campeonato.reportValidity();
+            return;
+        }
+
+        if (!local.value || !visitante.value) {
+            event.preventDefault();
+
+            if (!local.value) {
+                local.reportValidity();
+            } else {
+                visitante.reportValidity();
+            }
+
+            return;
+        }
+
+        if (local.value === visitante.value) {
+            event.preventDefault();
+            visitante.reportValidity();
+        }
+
+    });
+
+    filtrarEquipos();
+    filtrarRondas();
+
+</script>
+
+</body>
+</html>
+```

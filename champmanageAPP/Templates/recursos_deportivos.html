@@ -1,0 +1,677 @@
+
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0f172a">
+    <title>CHAMPMANAGER | Árbitros y canchas</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: 'Inter', sans-serif;
+            background: #f1f5f9;
+            color: #1e293b;
+        }
+
+        .sidebar { background: #0f172a; }
+
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            padding: 12px 14px;
+            border-radius: 11px;
+            color: #cbd5e1;
+            text-decoration: none;
+            transition: .2s;
+        }
+
+        .sidebar-link:hover {
+            background: #1e293b;
+            color: white;
+        }
+
+        .panel {
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 17px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, .025);
+        }
+
+        .field {
+            width: 100%;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 11px 13px;
+            outline: none;
+            background: white;
+            color: #0f172a;
+        }
+
+        .field:focus {
+            border-color: #dc2626;
+            box-shadow: 0 0 0 3px rgba(220, 38, 38, .1);
+        }
+
+        .section-title {
+            font-size: 19px;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: -.025em;
+        }
+
+        .icon-box {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            flex-shrink: 0;
+        }
+
+        .table-row:hover { background: #f8fafc; }
+
+        .edit-form {
+            display: none;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .edit-form.open {
+            display: table-row;
+        }
+
+        @media (max-width: 1023px) {
+            .sidebar {
+                position: relative;
+                width: 100%;
+                height: auto;
+            }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+<div class="min-h-screen lg:flex">
+
+    <!-- MENÚ LATERAL -->
+    <aside class="sidebar flex w-full flex-col text-white lg:sticky lg:top-0 lg:h-screen lg:w-72 lg:shrink-0">
+
+        <div class="border-b border-slate-800 px-6 py-6">
+            <a href="{% url 'admin_panel' %}" class="inline-block">
+                <h1 class="text-2xl font-black tracking-tight">
+                    CHAMP<span class="text-red-500">MANAGER</span>
+                </h1>
+            </a>
+
+            <p class="mt-2 text-xs uppercase tracking-[0.2em] text-slate-400">
+                Centro de administración
+            </p>
+
+            <div class="mt-5 flex items-center gap-3 rounded-xl bg-slate-900 p-3">
+                <div class="icon-box bg-red-600 text-xl">
+                    <i class="fa-solid fa-clipboard-list"></i>
+                </div>
+                <div>
+                    <p class="font-bold">Recursos deportivos</p>
+                    <p class="text-xs text-slate-400">Árbitros y canchas</p>
+                </div>
+            </div>
+        </div>
+
+        <nav class="flex-1 space-y-1 p-4">
+            <p class="px-3 pb-2 pt-1 text-xs font-bold uppercase tracking-widest text-slate-500">
+                Principal
+            </p>
+
+            <a href="{% url 'admin_panel' %}" class="sidebar-link">
+                <i class="fa-solid fa-chart-pie w-5 text-center"></i>
+                Dashboard
+            </a>
+
+            <a href="{% url 'campeonatos' %}" class="sidebar-link">
+                <i class="fa-solid fa-trophy w-5 text-center"></i>
+                Campeonatos
+            </a>
+
+            <a href="{% url 'equipos' %}" class="sidebar-link">
+                <i class="fa-solid fa-shield-halved w-5 text-center"></i>
+                Equipos
+            </a>
+
+            <a href="{% url 'jugadores' %}" class="sidebar-link">
+                <i class="fa-solid fa-users w-5 text-center"></i>
+                Jugadores
+            </a>
+
+            <a href="{% url 'partidos' %}" class="sidebar-link">
+                <i class="fa-solid fa-futbol w-5 text-center"></i>
+                Partidos y resultados
+            </a>
+
+            <a href="{% url 'recursos_deportivos' %}" class="sidebar-link bg-red-600 font-extrabold text-white">
+                <i class="fa-solid fa-clipboard-list w-5 text-center"></i>
+                Árbitros y canchas
+            </a>
+
+            <a href="{% url 'estadisticas' %}" class="sidebar-link">
+                <i class="fa-solid fa-chart-column w-5 text-center"></i>
+                Estadísticas
+            </a>
+
+            <a href="{% url 'sanciones' %}" class="sidebar-link">
+                <i class="fa-solid fa-rectangle-list w-5 text-center"></i>
+                Disciplina y sanciones
+            </a>
+
+            <div class="my-5 border-t border-slate-800"></div>
+
+            <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button type="submit" class="sidebar-link w-full border border-red-400/20 bg-red-600/10 text-left text-red-300 hover:bg-red-600 hover:text-white">
+                    <i class="fa-solid fa-right-from-bracket w-5 text-center"></i>
+                    Cerrar sesión
+                </button>
+            </form>
+        </nav>
+
+        <div class="border-t border-slate-800 p-5">
+            <div class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+                <p class="truncate text-sm font-semibold">
+                    {{ user.get_full_name|default:user.username }}
+                </p>
+                <p class="mt-1 text-xs text-slate-400">Administrador</p>
+            </div>
+        </div>
+    </aside>
+
+    <!-- CONTENIDO -->
+    <main class="min-w-0 flex-1">
+
+        <header class="border-b border-slate-200 bg-white px-5 py-6 sm:px-8">
+            <p class="text-sm font-semibold text-red-600">
+                CHAMPMANAGER / Administración
+            </p>
+
+            <div class="mt-1 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">
+                        Árbitros y canchas
+                    </h2>
+                    <p class="mt-2 text-sm text-slate-500">
+                        Registra y administra los recursos deportivos de tus competencias.
+                    </p>
+                </div>
+
+                <a href="{% url 'admin_panel' %}"
+                   class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">
+                    <i class="fa-solid fa-arrow-left"></i>
+                    Volver al panel
+                </a>
+            </div>
+        </header>
+
+        <div class="space-y-7 p-5 sm:p-8">
+
+            <!-- MENSAJES -->
+            {% if messages %}
+            <section class="space-y-3">
+                {% for message in messages %}
+                <div class="rounded-xl border p-4 text-sm font-semibold
+                    {% if message.tags == 'success' %}
+                        border-green-200 bg-green-50 text-green-800
+                    {% elif message.tags == 'error' %}
+                        border-red-200 bg-red-50 text-red-800
+                    {% else %}
+                        border-blue-200 bg-blue-50 text-blue-800
+                    {% endif %}">
+                    <i class="fa-solid
+                        {% if message.tags == 'success' %}fa-circle-check
+                        {% elif message.tags == 'error' %}fa-circle-exclamation
+                        {% else %}fa-circle-info{% endif %} mr-2"></i>
+                    {{ message }}
+                </div>
+                {% endfor %}
+            </section>
+            {% endif %}
+
+            <!-- RESUMEN -->
+            <section class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+                <article class="panel flex items-center justify-between p-5">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500">Árbitros registrados</p>
+                        <p class="mt-2 text-4xl font-black text-slate-900">
+                            {{ total_arbitros }}
+                        </p>
+                    </div>
+                    <div class="icon-box bg-blue-50 text-xl text-blue-600">
+                        <i class="fa-solid fa-whistle"></i>
+                    </div>
+                </article>
+
+                <article class="panel flex items-center justify-between p-5">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500">Canchas registradas</p>
+                        <p class="mt-2 text-4xl font-black text-slate-900">
+                            {{ total_canchas }}
+                        </p>
+                    </div>
+                    <div class="icon-box bg-green-50 text-xl text-green-600">
+                        <i class="fa-solid fa-futbol"></i>
+                    </div>
+                </article>
+
+            </section>
+
+            <!-- ÁRBITROS -->
+            <section class="grid grid-cols-1 gap-6 xl:grid-cols-3">
+
+                <!-- FORMULARIO ÁRBITRO -->
+                <div class="panel p-5 sm:p-6">
+                    <div class="mb-5 flex items-center gap-3">
+                        <div class="icon-box bg-blue-50 text-xl text-blue-600">
+                            <i class="fa-solid fa-whistle"></i>
+                        </div>
+                        <div>
+                            <h3 class="section-title">Nuevo árbitro</h3>
+                            <p class="text-xs text-slate-500">Registrar un árbitro</p>
+                        </div>
+                    </div>
+
+                    <form method="post" class="space-y-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="accion" value="crear_arbitro">
+
+                        <div>
+                            <label for="nombre" class="mb-2 block text-sm font-bold text-slate-700">
+                                Nombre *
+                            </label>
+                            <input type="text" id="nombre" name="nombre"
+                                   maxlength="80" class="field"
+                                   placeholder="Nombre del árbitro" required>
+                        </div>
+
+                        <div>
+                            <label for="apellido" class="mb-2 block text-sm font-bold text-slate-700">
+                                Apellido *
+                            </label>
+                            <input type="text" id="apellido" name="apellido"
+                                   maxlength="80" class="field"
+                                   placeholder="Apellido del árbitro" required>
+                        </div>
+
+                        <div>
+                            <label for="telefono" class="mb-2 block text-sm font-bold text-slate-700">
+                                Teléfono
+                            </label>
+                            <input type="tel" id="telefono" name="telefono"
+                                   maxlength="20" class="field"
+                                   placeholder="Ej: +56 9 1234 5678">
+                        </div>
+
+                        <div>
+                            <label for="correo" class="mb-2 block text-sm font-bold text-slate-700">
+                                Correo electrónico
+                            </label>
+                            <input type="email" id="correo" name="correo"
+                                   maxlength="254" class="field"
+                                   placeholder="arbitro@correo.cl">
+                        </div>
+
+                        <button type="submit"
+                                class="w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-blue-700">
+                            <i class="fa-solid fa-user-plus mr-2"></i>
+                            Registrar árbitro
+                        </button>
+                    </form>
+                </div>
+
+                <!-- LISTADO ÁRBITROS -->
+                <div class="panel overflow-hidden xl:col-span-2">
+                    <div class="border-b border-slate-200 p-5">
+                        <h3 class="section-title">Árbitros registrados</h3>
+                        <p class="mt-1 text-sm text-slate-500">
+                            Listado de árbitros disponibles para los partidos.
+                        </p>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                                <tr>
+                                    <th class="px-5 py-4">Árbitro</th>
+                                    <th class="px-5 py-4">Teléfono</th>
+                                    <th class="px-5 py-4">Correo</th>
+                                    <th class="px-5 py-4 text-right">Acciones</th>
+                                </tr>
+                            </thead>
+
+                            <tbody class="divide-y divide-slate-100">
+                                {% for arbitro in arbitros %}
+                                <tr class="table-row">
+                                    <td class="px-5 py-4">
+                                        <div class="font-bold text-slate-800">
+                                            {{ arbitro.nombre }} {{ arbitro.apellido }}
+                                        </div>
+                                        <div class="mt-1 text-xs text-slate-400">
+                                            ID: {{ arbitro.id_arbitro }}
+                                        </div>
+                                    </td>
+
+                                    <td class="px-5 py-4 text-slate-600">
+                                        {{ arbitro.telefono|default:"No registrado" }}
+                                    </td>
+
+                                    <td class="px-5 py-4 text-slate-600">
+                                        {{ arbitro.correo|default:"No registrado" }}
+                                    </td>
+
+                                    <td class="px-5 py-4">
+                                        <div class="flex flex-wrap justify-end gap-2">
+
+                                            <button type="button"
+                                                    onclick="alternarEdicion('arbitro-{{ arbitro.id_arbitro }}')"
+                                                    class="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-600 hover:bg-blue-50">
+                                                <i class="fa-solid fa-pen mr-1"></i>
+                                                Editar
+                                            </button>
+
+                                            <form method="post"
+                                                  onsubmit="return confirm('¿Estás seguro de eliminar este árbitro?');">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="accion" value="eliminar_arbitro">
+                                                <input type="hidden" name="id_arbitro" value="{{ arbitro.id_arbitro }}">
+
+                                                <button type="submit"
+                                                        class="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50">
+                                                    <i class="fa-solid fa-trash mr-1"></i>
+                                                    Eliminar
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+
+                                <!-- FORMULARIO DE EDICIÓN DEL ÁRBITRO -->
+                                <tr id="arbitro-{{ arbitro.id_arbitro }}" class="edit-form">
+                                    <td colspan="4" class="p-5">
+                                        <form method="post" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="accion" value="editar_arbitro">
+                                            <input type="hidden" name="id_arbitro" value="{{ arbitro.id_arbitro }}">
+
+                                            <div>
+                                                <label class="mb-2 block text-sm font-bold text-slate-700">
+                                                    Nombre
+                                                </label>
+                                                <input type="text" name="nombre"
+                                                       value="{{ arbitro.nombre }}"
+                                                       maxlength="80" class="field" required>
+                                            </div>
+
+                                            <div>
+                                                <label class="mb-2 block text-sm font-bold text-slate-700">
+                                                    Apellido
+                                                </label>
+                                                <input type="text" name="apellido"
+                                                       value="{{ arbitro.apellido }}"
+                                                       maxlength="80" class="field" required>
+                                            </div>
+
+                                            <div>
+                                                <label class="mb-2 block text-sm font-bold text-slate-700">
+                                                    Teléfono
+                                                </label>
+                                                <input type="tel" name="telefono"
+                                                       value="{{ arbitro.telefono }}"
+                                                       maxlength="20" class="field">
+                                            </div>
+
+                                            <div>
+                                                <label class="mb-2 block text-sm font-bold text-slate-700">
+                                                    Correo electrónico
+                                                </label>
+                                                <input type="email" name="correo"
+                                                       value="{{ arbitro.correo }}"
+                                                       maxlength="254" class="field">
+                                            </div>
+
+                                            <div class="flex flex-wrap gap-2 sm:col-span-2">
+                                                <button type="submit"
+                                                        class="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700">
+                                                    <i class="fa-solid fa-floppy-disk mr-2"></i>
+                                                    Guardar cambios
+                                                </button>
+
+                                                <button type="button"
+                                                        onclick="alternarEdicion('arbitro-{{ arbitro.id_arbitro }}')"
+                                                        class="rounded-xl border border-slate-300 px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100">
+                                                    Cancelar
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </td>
+                                </tr>
+
+                                {% empty %}
+                                <tr>
+                                    <td colspan="4" class="px-5 py-12 text-center">
+                                        <i class="fa-solid fa-whistle text-3xl text-slate-300"></i>
+                                        <p class="mt-3 font-bold text-slate-700">
+                                            No hay árbitros registrados
+                                        </p>
+                                        <p class="mt-1 text-sm text-slate-500">
+                                            Utiliza el formulario para registrar el primero.
+                                        </p>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- CANCHAS -->
+            <section class="grid grid-cols-1 gap-6 xl:grid-cols-3">
+
+                <!-- FORMULARIO CANCHA -->
+                <div class="panel p-5 sm:p-6">
+                    <div class="mb-5 flex items-center gap-3">
+                        <div class="icon-box bg-green-50 text-xl text-green-600">
+                            <i class="fa-solid fa-futbol"></i>
+                        </div>
+                        <div>
+                            <h3 class="section-title">Nueva cancha</h3>
+                            <p class="text-xs text-slate-500">Registrar una instalación</p>
+                        </div>
+                    </div>
+
+                    <form method="post" class="space-y-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="accion" value="crear_cancha">
+
+                        <div>
+                            <label for="nombre_cancha" class="mb-2 block text-sm font-bold text-slate-700">
+                                Nombre de la cancha *
+                            </label>
+                            <input type="text" id="nombre_cancha" name="nombre"
+                                   maxlength="100" class="field"
+                                   placeholder="Ej: Cancha principal" required>
+                        </div>
+
+                        <div>
+                            <label for="ubicacion" class="mb-2 block text-sm font-bold text-slate-700">
+                                Ubicación
+                            </label>
+                            <input type="text" id="ubicacion" name="ubicacion"
+                                   maxlength="200" class="field"
+                                   placeholder="Ej: Estadio municipal">
+                        </div>
+
+                        <button type="submit"
+                                class="w-full rounded-xl bg-green-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-green-700">
+                            <i class="fa-solid fa-plus mr-2"></i>
+                            Registrar cancha
+                        </button>
+                    </form>
+                </div>
+
+                <!-- LISTADO CANCHAS -->
+                <div class="panel overflow-hidden xl:col-span-2">
+                    <div class="border-b border-slate-200 p-5">
+                        <h3 class="section-title">Canchas registradas</h3>
+                        <p class="mt-1 text-sm text-slate-500">
+                            Instalaciones disponibles para programar encuentros.
+                        </p>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                                <tr>
+                                    <th class="px-5 py-4">Cancha</th>
+                                    <th class="px-5 py-4">Ubicación</th>
+                                    <th class="px-5 py-4 text-right">Acciones</th>
+                                </tr>
+                            </thead>
+
+                            <tbody class="divide-y divide-slate-100">
+                                {% for cancha in canchas %}
+                                <tr class="table-row">
+                                    <td class="px-5 py-4">
+                                        <div class="font-bold text-slate-800">
+                                            {{ cancha.nombre }}
+                                        </div>
+                                        <div class="mt-1 text-xs text-slate-400">
+                                            ID: {{ cancha.id_cancha }}
+                                        </div>
+                                    </td>
+
+                                    <td class="px-5 py-4 text-slate-600">
+                                        {{ cancha.ubicacion|default:"No registrada" }}
+                                    </td>
+
+                                    <td class="px-5 py-4">
+                                        <div class="flex flex-wrap justify-end gap-2">
+
+                                            <button type="button"
+                                                    onclick="alternarEdicion('cancha-{{ cancha.id_cancha }}')"
+                                                    class="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-600 hover:bg-blue-50">
+                                                <i class="fa-solid fa-pen mr-1"></i>
+                                                Editar
+                                            </button>
+
+                                            <form method="post"
+                                                  onsubmit="return confirm('¿Estás seguro de eliminar esta cancha?');">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="accion" value="eliminar_cancha">
+                                                <input type="hidden" name="id_cancha" value="{{ cancha.id_cancha }}">
+
+                                                <button type="submit"
+                                                        class="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50">
+                                                    <i class="fa-solid fa-trash mr-1"></i>
+                                                    Eliminar
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+
+                                <!-- FORMULARIO DE EDICIÓN DE CANCHA -->
+                                <tr id="cancha-{{ cancha.id_cancha }}" class="edit-form">
+                                    <td colspan="3" class="p-5">
+                                        <form method="post" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="accion" value="editar_cancha">
+                                            <input type="hidden" name="id_cancha" value="{{ cancha.id_cancha }}">
+
+                                            <div>
+                                                <label class="mb-2 block text-sm font-bold text-slate-700">
+                                                    Nombre de la cancha
+                                                </label>
+                                                <input type="text" name="nombre"
+                                                       value="{{ cancha.nombre }}"
+                                                       maxlength="100" class="field" required>
+                                            </div>
+
+                                            <div>
+                                                <label class="mb-2 block text-sm font-bold text-slate-700">
+                                                    Ubicación
+                                                </label>
+                                                <input type="text" name="ubicacion"
+                                                       value="{{ cancha.ubicacion }}"
+                                                       maxlength="200" class="field">
+                                            </div>
+
+                                            <div class="flex flex-wrap gap-2 sm:col-span-2">
+                                                <button type="submit"
+                                                        class="rounded-xl bg-green-600 px-5 py-3 text-sm font-bold text-white hover:bg-green-700">
+                                                    <i class="fa-solid fa-floppy-disk mr-2"></i>
+                                                    Guardar cambios
+                                                </button>
+
+                                                <button type="button"
+                                                        onclick="alternarEdicion('cancha-{{ cancha.id_cancha }}')"
+                                                        class="rounded-xl border border-slate-300 px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100">
+                                                    Cancelar
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </td>
+                                </tr>
+
+                                {% empty %}
+                                <tr>
+                                    <td colspan="3" class="px-5 py-12 text-center">
+                                        <i class="fa-solid fa-futbol text-3xl text-slate-300"></i>
+                                        <p class="mt-3 font-bold text-slate-700">
+                                            No hay canchas registradas
+                                        </p>
+                                        <p class="mt-1 text-sm text-slate-500">
+                                            Utiliza el formulario para registrar la primera.
+                                        </p>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <footer class="border-t border-slate-200 py-5 text-center text-xs text-slate-400">
+                CHAMPMANAGER · Administración de recursos deportivos
+            </footer>
+
+        </div>
+    </main>
+</div>
+
+<script>
+    function alternarEdicion(id) {
+        const formulario = document.getElementById(id);
+
+        if (!formulario) return;
+
+        formulario.classList.toggle('open');
+    }
+</script>
+
+</body>
+</html>
