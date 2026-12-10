@@ -563,7 +563,7 @@ def indexadmin(request):
         "total_solicitudes_pendientes": solicitudes_pendientes.count(),
     })
 
-    return render(request, "indexadmin.html", contexto)
+    return render(request, "Indexadmin.html", contexto)
 
 
 # =========================================================
