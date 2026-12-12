@@ -229,6 +229,7 @@ class Partido(models.Model):
         ("segundo_tiempo", "Segundo tiempo"),
         ("alargue_primer_tiempo", "Primer tiempo del alargue"),
         ("alargue_segundo_tiempo", "Segundo tiempo del alargue"),
+        ("penales", "Tanda de penales"),
     ]
 
     RONDAS = [
@@ -280,6 +281,14 @@ class Partido(models.Model):
     penales_local = models.PositiveSmallIntegerField(
         null=True,
         blank=True
+    )
+
+    equipo_inicia_penales = models.ForeignKey(
+    Equipo,
+    on_delete=models.SET_NULL,
+    null=True,
+    blank=True,
+    related_name="partidos_inicia_penales"
     )
 
     penales_visitante = models.PositiveSmallIntegerField(
@@ -390,8 +399,13 @@ class EventoPartido(models.Model):
         ("fin_segundo_tiempo", "Final del segundo tiempo"),
 
         ("iniciar_alargue_primer_tiempo", "Inicio del primer tiempo del alargue"),
+
         ("fin_alargue_primer_tiempo", "Final del primer tiempo del alargue"),
         ("iniciar_alargue_segundo_tiempo", "Inicio del segundo tiempo del alargue"),
+
+        ("iniciar_penales", "Inicio de tanda de penales"),
+        ("penal_convertido", "Penal convertido"),
+        ("penal_fallado", "Penal fallado"),
 
         ("partido_finalizado", "Partido finalizado"),
     ]
@@ -502,3 +516,45 @@ class PerfilUsuario(models.Model):
 
     def __str__(self):
         return f"{self.usuario.username} - {self.rol}"
+
+class LanzamientoPenal(models.Model):
+
+    partido = models.ForeignKey(
+        Partido,
+        on_delete=models.CASCADE,
+        related_name="lanzamientos_penales"
+    )
+
+    orden = models.PositiveSmallIntegerField()
+
+    equipo = models.ForeignKey(
+        Equipo,
+        on_delete=models.CASCADE,
+        related_name="lanzamientos_penales"
+    )
+
+    jugador = models.ForeignKey(
+        Jugador,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="penales_ejecutados"
+    )
+
+    convertido = models.BooleanField(default=False)
+
+    fecha_hora = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "lanzamiento_penal"
+        ordering = ["orden"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["partido", "orden"],
+                name="uq_lanzamiento_penal_orden"
+            )
+        ]
+
+    def __str__(self):
+        resultado = "Convertido" if self.convertido else "Fallado"
+        return f"{self.jugador} - {resultado}"
