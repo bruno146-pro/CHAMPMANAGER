@@ -2371,6 +2371,30 @@ def gestionar_evento_partido(request, pk):
             # INICIAR PRIMER TIEMPO DEL ALARGUE
             # =========================================
 
+            elif accion in ("fin_segundo_tiempo", "fin_alargue_segundo_tiempo"):
+                periodo_esperado = (
+                    "segundo_tiempo" if accion == "fin_segundo_tiempo"
+                    else "alargue_segundo_tiempo"
+                )
+                if partido.estado != "en_juego" or partido.periodo != periodo_esperado:
+                    messages.error(request, "No corresponde finalizar este período.")
+                    return redirect("partidos")
+
+                partido.estado = "descanso"
+                partido.save(update_fields=["estado"])
+                nombre_periodo = (
+                    "segundo tiempo" if accion == "fin_segundo_tiempo"
+                    else "segundo tiempo del alargue"
+                )
+                mensaje_notificacion = (
+                    f"Final del {nombre_periodo}. Marcador: "
+                    f"{partido.resultado_local} - {partido.resultado_visitante}"
+                )
+                EventoPartido.objects.create(
+                    partido=partido, tipo=accion, descripcion=mensaje_notificacion
+                )
+                messages.success(request, mensaje_notificacion)
+
             elif accion == "iniciar_alargue_primer_tiempo":
 
                 if partido.id_campeonato.tipo != "copa" or partido.ronda == "liga":
@@ -2378,7 +2402,7 @@ def gestionar_evento_partido(request, pk):
                     return redirect("partidos")
 
                 if (
-                    partido.estado != "en_juego"
+                    partido.estado != "descanso"
                     or partido.periodo != "segundo_tiempo"
                 ):
                     messages.error(
@@ -2398,9 +2422,10 @@ def gestionar_evento_partido(request, pk):
                     )
                     return redirect("partidos")
 
+                partido.estado = "en_juego"
                 partido.periodo = "alargue_primer_tiempo"
 
-                partido.save(update_fields=["periodo"])
+                partido.save(update_fields=["estado", "periodo"])
 
                 mensaje_notificacion = (
                     "¡Comenzó el primer tiempo del alargue!"
@@ -2484,7 +2509,7 @@ def gestionar_evento_partido(request, pk):
 
             elif accion == "iniciar_penales":
                 if (
-                    partido.estado != "en_juego"
+                    partido.estado != "descanso"
                     or partido.periodo != "alargue_segundo_tiempo"
                     or partido.id_campeonato.tipo != "copa"
                     or partido.ronda == "liga"
@@ -2500,11 +2525,12 @@ def gestionar_evento_partido(request, pk):
                     return redirect("partidos")
 
                 partido.equipo_inicia_penales_id = int(equipo_texto)
+                partido.estado = "en_juego"
                 partido.periodo = "penales"
                 partido.penales_local = 0
                 partido.penales_visitante = 0
                 partido.equipo_clasificado = None
-                partido.save(update_fields=["equipo_inicia_penales", "periodo", "penales_local", "penales_visitante", "equipo_clasificado"])
+                partido.save(update_fields=["estado", "equipo_inicia_penales", "periodo", "penales_local", "penales_visitante", "equipo_clasificado"])
                 mensaje_notificacion = "¡Comenzó la tanda de penales!"
                 EventoPartido.objects.create(partido=partido, tipo="iniciar_penales", descripcion=mensaje_notificacion)
                 messages.success(request, mensaje_notificacion)
@@ -2728,7 +2754,7 @@ def gestionar_evento_partido(request, pk):
             elif accion == "partido_finalizado":
 
                 if (
-                    partido.estado != "en_juego"
+                    partido.estado != "descanso"
                     or partido.periodo not in [
                         "segundo_tiempo",
                         "alargue_segundo_tiempo"

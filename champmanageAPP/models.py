@@ -403,6 +403,7 @@ class EventoPartido(models.Model):
         ("fin_alargue_primer_tiempo", "Final del primer tiempo del alargue"),
         ("iniciar_alargue_segundo_tiempo", "Inicio del segundo tiempo del alargue"),
 
+        ("fin_alargue_segundo_tiempo", "Final del segundo tiempo del alargue"),
         ("iniciar_penales", "Inicio de tanda de penales"),
         ("penal_convertido", "Penal convertido"),
         ("penal_fallado", "Penal fallado"),
