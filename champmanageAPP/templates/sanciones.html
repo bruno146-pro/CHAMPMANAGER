@@ -249,31 +249,108 @@
                 position: relative;
             }
         }
+            /* Navegación adaptable a teléfonos y tablets */
+        .mobile-bar, .mobile-overlay, .mobile-close { display: none; }
+        .sidebar { overflow-y: auto; }
+        main { min-width: 0; }
+        main .overflow-x-auto { max-width: 100%; overflow-x: auto; }
+        @media (max-width: 1023px) {
+            .mobile-bar { display: flex; position: sticky; top: 0; z-index: 30; align-items: center; gap: 12px; padding: 10px 16px; background: #111827; color: white; }
+            .mobile-toggle, .mobile-close { width: 44px; height: 44px; flex-shrink: 0; border-radius: 10px; background: #374151; color: white; align-items: center; justify-content: center; }
+            .mobile-toggle, .mobile-close { display: inline-flex; }
+            .mobile-close { margin: 12px 16px 0 auto; }
+            .sidebar { position: fixed !important; inset: 0 auto 0 0 !important; width: min(320px, 88vw) !important; height: 100dvh; z-index: 60 !important; transform: translateX(-105%); visibility: hidden; transition: transform .22s ease, visibility .22s; overscroll-behavior: contain; }
+            body.menu-open .sidebar { transform: translateX(0); visibility: visible; }
+            body.menu-open { overflow: hidden; }
+            body.menu-open .mobile-overlay { display: block; position: fixed; inset: 0; background: rgba(15,23,42,.6); z-index: 50; }
+            main { margin-left: 0 !important; width: 100%; }
+            main > header { padding: 14px 16px; }
+            main > header > div { flex-direction: row; align-items: center; flex-wrap: wrap; }
+            main > div { padding: 16px !important; }
+            main > div > section { min-width: 0; }
+            main h2, main h3, main h4 { overflow-wrap: anywhere; }
+            main section.bg-gray-900 { padding: 20px; }
+            main section.bg-gray-900 h3 { font-size: clamp(1.35rem, 5vw, 1.85rem); line-height: 1.25; }
+            main .stat-card { padding: 14px; min-width: 0; }
+            main .stat-card:hover { transform: none; }
+            main .stat-card p { overflow-wrap: anywhere; }
+            main .stat-card p.mt-5 { margin-top: 12px; }
+            main .stat-card .text-3xl { font-size: 1.6rem; }
+            main .stat-card .w-12 { width: 40px; height: 40px; }
+            main .overflow-x-auto table { min-width: max-content; }
+            main .overflow-x-auto th, main .overflow-x-auto td { padding: 12px; }
+            main .content-section { scroll-margin-top: 80px; }
+        }
+        @media (max-width: 639px) {
+            main > div { padding: 12px !important; }
+            main > div.space-y-8 > * + * { margin-top: 20px; }
+            main .summary-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+            main .stat-card .text-xs { font-size: 10px; }
+            main .stat-card .text-sm { font-size: 13px; }
+            main #titulos article { padding: 16px; }
+            main #titulos article .justify-between { flex-wrap: wrap; }
+            main #partidos .grid { gap: 6px; }
+            main #partidos .grid .font-semibold { font-size: 13px; }
+            main #partidos .grid .text-xl { font-size: 18px; }
+            main #partidos .grid .px-3 { padding-left: 8px; padding-right: 8px; }
+            main #buscar { font-size: 16px; }
+            main .btn-primary, main .btn-edit, main .btn-delete { min-height: 44px; }
+        }
+        @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+    
+
+        @media (max-width: 767px) {
+            main .field, main .input-field, main input[type="search"], main select { font-size: 16px; max-width: 100%; }
+            main .action-btn, main .primary-btn, main .secondary-btn, main .btn-primary, main .btn-edit, main .btn-delete, main .page-btn { min-height: 44px; white-space: normal; }
+            main .grid > *, main section, main form { min-width: 0; }
+            main .number-value { font-size: 24px; }
+            main > header a { max-width: 100%; }
+            main .stat-card { overflow-wrap: anywhere; }
+        }
+
+        @media (max-width: 767px) {
+            table[data-mobile-cards] { display: block; width: 100%; min-width: 0 !important; }
+            table[data-mobile-cards] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+            table[data-mobile-cards] tbody { display: block; padding: 12px; background: #f8fafc; }
+            table[data-mobile-cards] .stat-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 16px; margin-bottom: 12px; border: 1px solid #e5e7eb; border-radius: 14px; background: white; }
+            table[data-mobile-cards] .stat-row > td { display: block; padding: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+            table[data-mobile-cards] .stat-row > td::before { content: attr(data-label); display: block; font-size: 11px; color: #64748b; font-weight: 600; margin-bottom: 5px; }
+            table[data-mobile-cards] .stat-row > td:first-child, table[data-mobile-cards] .stat-row > td[data-label="Acciones"] { grid-column: 1 / -1; }
+            table[data-mobile-cards] .stat-row > td .flex { flex-wrap: wrap; }
+            table[data-mobile-cards] tr:not(.stat-row) td { display: block; }
+        }
     </style>
 </head>
 
 <body class="text-gray-800">
 
+<div class="mobile-bar">
+    <button type="button" class="mobile-toggle" id="mobile-toggle" aria-label="Abrir menú" aria-controls="mobile-sidebar" aria-expanded="false"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
+    <span class="font-extrabold tracking-tight">CHAMP<span class="text-red-500">MANAGER</span></span>
+</div>
+<div class="mobile-overlay" id="mobile-overlay" aria-hidden="true"></div>
+
 <div class="min-h-screen md:flex">
 
     <!-- BARRA LATERAL -->
-    <aside class="sidebar text-white w-full md:w-64 md:min-h-screen md:fixed md:inset-y-0 md:left-0 z-20">
+    <aside id="mobile-sidebar" class="sidebar text-white w-full md:w-64 md:min-h-screen md:fixed md:inset-y-0 md:left-0 z-20">
+        <button type="button" id="mobile-close" class="mobile-close" aria-label="Cerrar menú"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
 
         <div class="px-6 py-6 border-b border-gray-700">
-            <div class="flex items-center gap-3">
-                <div class="w-11 h-11 rounded-xl bg-red-600 flex items-center justify-center">
+            <a href="{% url 'index' %}" class="flex items-center gap-3">
+                <div class="w-11 h-11 shrink-0 rounded-xl bg-red-600 flex items-center justify-center">
                     <i class="fa-solid fa-trophy text-xl"></i>
                 </div>
 
                 <div>
-                    <h1 class="text-xl font-extrabold tracking-tight">
+                    <h1 class="text-base font-extrabold tracking-tight">
                         CHAMP<span class="text-red-500">MANAGER</span>
                     </h1>
                     <p class="text-xs text-gray-400 mt-1">
                         Ligas Deportivas del Maule
                     </p>
                 </div>
-            </div>
+            </a>
         </div>
 
         <nav class="p-4 space-y-2">
@@ -348,6 +425,7 @@
             {% endif %}
 
             {% if user.is_authenticated and user.is_staff %}
+
                 <div class="pt-5">
                     <p class="text-xs uppercase tracking-widest text-gray-500 px-3 py-2">
                         Administración
@@ -357,13 +435,28 @@
                         <i class="fa-solid fa-gear w-5"></i>
                         Administrar sistema
                     </a>
+
+                    <a href="{% url 'recursos_deportivos' %}" class="nav-link">
+                        <i class="fa-solid fa-clipboard-list w-5"></i>
+                        Árbitros y canchas
+                    </a>
+
+                    <a href="{% url 'solicitudes_campeonato' %}" class="nav-link">
+                        <i class="fa-solid fa-clipboard-check w-5"></i>
+                        Solicitudes de inscripción
+                        {% if total_solicitudes_pendientes > 0 %}
+                            <span class="ml-auto rounded-full bg-red-600 px-2 py-1 text-xs font-bold text-white">{{ total_solicitudes_pendientes }}</span>
+                        {% endif %}
+                    </a>
                 </div>
+
             {% endif %}
 
         </nav>
 
         <!-- USUARIO -->
         <div class="px-5 py-5 mt-2 border-t border-gray-700">
+
             {% if user.is_authenticated %}
 
                 <div class="flex items-center gap-3">
@@ -390,6 +483,7 @@
 
                 <form method="post" action="{% url 'logout' %}" class="mt-4">
                     {% csrf_token %}
+
                     <button type="submit"
                             class="w-full rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-white">
                         <i class="fa-solid fa-right-from-bracket mr-2"></i>
@@ -411,8 +505,8 @@
                 </div>
 
             {% endif %}
-        </div>
 
+        </div>
     </aside>
 
     <!-- CONTENIDO PRINCIPAL -->
@@ -490,7 +584,7 @@
                     </p>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div class="summary-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
 
                     <!-- AMARILLAS -->
                     <article class="stat-card bg-white rounded-2xl border border-gray-200 p-5">
@@ -809,7 +903,7 @@
 
                 <!-- TABLA -->
                 <div class="overflow-x-auto">
-                    <table id="tabla-sanciones"
+                    <table data-mobile-cards="true" id="tabla-sanciones"
                            class="w-full min-w-[950px] text-left text-sm">
 
                         <thead class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
@@ -835,7 +929,7 @@
                                     data-rojas="{{ sancion.tarjetas_rojas|default_if_none:0 }}">
 
                                     <!-- JUGADOR -->
-                                    <td class="px-5 py-4">
+                                    <td data-label="Jugador" class="px-5 py-4">
                                         <div class="flex items-center gap-3">
                                             <div class="player-avatar">
                                                 <i class="fa-solid fa-user"></i>
@@ -855,7 +949,7 @@
                                     </td>
 
                                     <!-- EQUIPO -->
-                                    <td class="px-5 py-4">
+                                    <td data-label="Equipo" class="px-5 py-4">
                                         <div class="flex items-center gap-2">
                                             <div class="w-8 h-8 shrink-0 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
                                                 <i class="fa-solid fa-shield-halved"></i>
@@ -868,7 +962,7 @@
                                     </td>
 
                                     <!-- PARTIDO -->
-                                    <td class="px-5 py-4">
+                                    <td data-label="Partido" class="px-5 py-4">
                                         <div class="flex items-center gap-2 whitespace-nowrap">
                                             <span class="font-semibold text-gray-800">
                                                 {{ sancion.id_partido.equipo_local.nombre|default:"Sin equipo" }}
@@ -885,14 +979,14 @@
                                     </td>
 
                                     <!-- FECHA -->
-                                    <td class="px-5 py-4 whitespace-nowrap">
+                                    <td data-label="Fecha" class="px-5 py-4 whitespace-nowrap">
                                         <span class="text-gray-600">
                                             {{ sancion.id_partido.fecha|date:"d/m/Y"|default:"Sin fecha" }}
                                         </span>
                                     </td>
 
                                     <!-- AMARILLAS -->
-                                    <td class="px-5 py-4 text-center">
+                                    <td data-label="Amarillas" class="px-5 py-4 text-center">
                                         {% if sancion.tarjetas_amarillas > 0 %}
                                             <span class="yellow-card">
                                                 <i class="fa-solid fa-square mr-2"></i>
@@ -904,7 +998,7 @@
                                     </td>
 
                                     <!-- ROJAS -->
-                                    <td class="px-5 py-4 text-center">
+                                    <td data-label="Rojas" class="px-5 py-4 text-center">
                                         {% if sancion.tarjetas_rojas > 0 %}
                                             <span class="red-card">
                                                 <i class="fa-solid fa-square mr-2"></i>
@@ -917,7 +1011,7 @@
 
                                     <!-- ACCIONES: SOLO ADMINISTRADOR -->
                                     {% if es_admin %}
-                                        <td class="px-5 py-4">
+                                        <td data-label="Acciones" class="px-5 py-4">
                                             <div class="flex items-center justify-center gap-2">
 
                                                 <a href="{% url 'editar_sancion' sancion.pk %}"
@@ -1230,5 +1324,28 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 </script>
 
+<script>
+(function () {
+    const sidebar = document.getElementById('mobile-sidebar');
+    const toggle = document.getElementById('mobile-toggle');
+    const close = document.getElementById('mobile-close');
+    const overlay = document.getElementById('mobile-overlay');
+    const mobile = window.matchMedia('(max-width: 1023px)');
+    function setMenu(open, restoreFocus = false) {
+        open = open && mobile.matches;
+        document.body.classList.toggle('menu-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        sidebar.inert = mobile.matches && !open;
+        if (open) close.focus();
+        else if (restoreFocus && mobile.matches) toggle.focus();
+    }
+    toggle.addEventListener('click', () => setMenu(true));
+    close.addEventListener('click', () => setMenu(false, true));
+    overlay.addEventListener('click', () => setMenu(false, true));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) setMenu(false, true); });
+    mobile.addEventListener('change', () => setMenu(false));
+    setMenu(false);
+})();
+</script>
 </body>
 </html>
