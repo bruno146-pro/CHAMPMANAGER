@@ -138,23 +138,28 @@
 
         <div class="px-6 py-6 border-b border-gray-700">
             <a href="{% url 'index' %}" class="flex items-center gap-3">
-                <div class="w-11 h-11 rounded-xl bg-red-600 flex items-center justify-center">
+                <div class="w-11 h-11 shrink-0 rounded-xl bg-red-600 flex items-center justify-center">
                     <i class="fa-solid fa-trophy text-xl"></i>
                 </div>
 
                 <div>
-                    <h1 class="text-xl font-extrabold tracking-tight">
+                    <h1 class="text-base font-extrabold tracking-tight">
                         CHAMP<span class="text-red-500">MANAGER</span>
                     </h1>
-                    <p class="text-xs text-gray-400 mt-1">Ligas Deportivas del Maule</p>
+                    <p class="text-xs text-gray-400 mt-1">
+                        Ligas Deportivas del Maule
+                    </p>
                 </div>
             </a>
         </div>
 
-        <!-- MENÚ LATERAL INTEGRADO -->
         <nav class="p-4 space-y-2">
 
-            <a href="{% url 'index' %}" class="nav-link active">
+            <p class="text-xs uppercase tracking-widest text-gray-500 px-3 py-2">
+                Principal
+            </p>
+
+            <a href="{% url 'index' %}" class="nav-link active" aria-current="page">
                 <i class="fa-solid fa-house w-5"></i>
                 Inicio
             </a>
@@ -163,17 +168,22 @@
 
                 <a href="{% url 'campeonatos' %}" class="nav-link">
                     <i class="fa-solid fa-trophy w-5"></i>
-                    Mis campeonatos
+                    Campeonatos
                 </a>
 
                 <a href="{% url 'equipos' %}" class="nav-link">
                     <i class="fa-solid fa-shield-halved w-5"></i>
-                    Mis equipos
+                    Equipos
+                </a>
+
+                <a href="{% url 'jugadores' %}" class="nav-link">
+                    <i class="fa-solid fa-users w-5"></i>
+                    Jugadores
                 </a>
 
                 <a href="{% url 'partidos' %}" class="nav-link">
                     <i class="fa-solid fa-futbol w-5"></i>
-                    Mis partidos
+                    Partidos
                 </a>
 
                 <a href="{% url 'estadisticas' %}" class="nav-link">
@@ -186,8 +196,40 @@
                     Sanciones
                 </a>
 
-                <!-- FUNCIONES EXCLUSIVAS PARA ADMINISTRADORES -->
-                {% if user.is_staff %}
+            {% else %}
+
+                <div class="mt-3 rounded-xl border border-gray-700 bg-gray-800 p-4">
+                    <i class="fa-solid fa-lock text-red-400"></i>
+
+                    <p class="mt-2 text-sm font-semibold text-white">
+                        Módulos bloqueados
+                    </p>
+
+                    <p class="mt-1 text-xs leading-5 text-gray-400">
+                        Inicia sesión para utilizar los módulos del sistema.
+                    </p>
+
+                    <a href="{% url 'login' %}"
+                       class="mt-3 block rounded-lg bg-red-600 px-3 py-2 text-center text-sm font-semibold text-white hover:bg-red-700">
+                        <i class="fa-solid fa-right-to-bracket mr-1"></i>
+                        Iniciar sesión
+                    </a>
+
+                    <a href="{% url 'registrarse' %}"
+                       class="mt-2 block rounded-lg border border-gray-600 px-3 py-2 text-center text-sm font-semibold text-white hover:bg-gray-700">
+                        <i class="fa-solid fa-user-plus mr-1"></i>
+                        Crear cuenta
+                    </a>
+                </div>
+
+            {% endif %}
+
+            {% if user.is_authenticated and user.is_staff %}
+
+                <div class="pt-5">
+                    <p class="text-xs uppercase tracking-widest text-gray-500 px-3 py-2">
+                        Administración
+                    </p>
 
                     <a href="{% url 'admin_panel' %}" class="nav-link">
                         <i class="fa-solid fa-gear w-5"></i>
@@ -202,41 +244,14 @@
                     <a href="{% url 'solicitudes_campeonato' %}" class="nav-link">
                         <i class="fa-solid fa-clipboard-check w-5"></i>
                         Solicitudes de inscripción
-
                         {% if total_solicitudes_pendientes > 0 %}
-                            <span class="ml-auto rounded-full bg-red-600 px-2 py-1 text-xs font-bold text-white">
-                                {{ total_solicitudes_pendientes }}
-                            </span>
+                            <span class="ml-auto rounded-full bg-red-600 px-2 py-1 text-xs font-bold text-white">{{ total_solicitudes_pendientes }}</span>
                         {% endif %}
-                    </a>
-
-                {% endif %}
-
-            {% else %}
-
-                <div class="mt-3 rounded-xl border border-gray-700 bg-gray-800 p-4">
-                    <i class="fa-solid fa-lock text-red-400"></i>
-
-                    <p class="mt-2 text-sm font-semibold text-white">
-                        Módulos bloqueados
-                    </p>
-
-                    <p class="mt-1 text-xs leading-5 text-gray-400">
-                        Inicia sesión para consultar tus equipos y campeonatos.
-                    </p>
-
-                    <a href="{% url 'login' %}"
-                       class="mt-3 block rounded-lg bg-red-600 px-3 py-2 text-center text-sm font-semibold text-white hover:bg-red-700">
-                        Iniciar sesión
-                    </a>
-
-                    <a href="{% url 'registrarse' %}"
-                       class="mt-2 block rounded-lg border border-gray-600 px-3 py-2 text-center text-sm font-semibold text-white hover:bg-gray-700">
-                        Crear cuenta
                     </a>
                 </div>
 
             {% endif %}
+
         </nav>
 
         <!-- USUARIO -->
@@ -253,12 +268,22 @@
                         <p class="text-sm font-semibold truncate">
                             {{ user.get_full_name|default:user.username }}
                         </p>
-                        <p class="text-xs text-gray-400">Delegado</p>
+
+                        <p class="text-xs text-gray-400">
+                            {% if user.is_superuser %}
+                                Superadministrador
+                            {% elif user.is_staff %}
+                                Administrador
+                            {% else %}
+                                Delegado
+                            {% endif %}
+                        </p>
                     </div>
                 </div>
 
                 <form method="post" action="{% url 'logout' %}" class="mt-4">
                     {% csrf_token %}
+
                     <button type="submit"
                             class="w-full rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-white">
                         <i class="fa-solid fa-right-from-bracket mr-2"></i>
@@ -280,6 +305,7 @@
                 </div>
 
             {% endif %}
+
         </div>
     </aside>
 

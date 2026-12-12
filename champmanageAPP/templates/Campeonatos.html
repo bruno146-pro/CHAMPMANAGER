@@ -32,7 +32,7 @@
             padding: 11px 14px;
             border-radius: 10px;
             color: #cbd5e1;
-            transition: .2s;
+            transition: background .2s, color .2s;
         }
 
         .nav-link:hover,
@@ -224,12 +224,12 @@
 
         <div class="px-6 py-6 border-b border-gray-700">
             <a href="{% url 'index' %}" class="flex items-center gap-3">
-                <div class="w-11 h-11 rounded-xl bg-red-600 flex items-center justify-center">
+                <div class="w-11 h-11 shrink-0 rounded-xl bg-red-600 flex items-center justify-center">
                     <i class="fa-solid fa-trophy text-xl"></i>
                 </div>
 
                 <div>
-                    <h1 class="text-xl font-extrabold tracking-tight">
+                    <h1 class="text-base font-extrabold tracking-tight">
                         CHAMP<span class="text-red-500">MANAGER</span>
                     </h1>
                     <p class="text-xs text-gray-400 mt-1">
@@ -252,7 +252,7 @@
 
             {% if user.is_authenticated %}
 
-                <a href="{% url 'campeonatos' %}" class="nav-link active">
+                <a href="{% url 'campeonatos' %}" class="nav-link active" aria-current="page">
                     <i class="fa-solid fa-trophy w-5"></i>
                     Campeonatos
                 </a>
@@ -322,9 +322,17 @@
                         Administrar sistema
                     </a>
 
+                    <a href="{% url 'recursos_deportivos' %}" class="nav-link">
+                        <i class="fa-solid fa-clipboard-list w-5"></i>
+                        Árbitros y canchas
+                    </a>
+
                     <a href="{% url 'solicitudes_campeonato' %}" class="nav-link">
                         <i class="fa-solid fa-clipboard-check w-5"></i>
                         Solicitudes de inscripción
+                        {% if total_solicitudes_pendientes > 0 %}
+                            <span class="ml-auto rounded-full bg-red-600 px-2 py-1 text-xs font-bold text-white">{{ total_solicitudes_pendientes }}</span>
+                        {% endif %}
                     </a>
                 </div>
 
