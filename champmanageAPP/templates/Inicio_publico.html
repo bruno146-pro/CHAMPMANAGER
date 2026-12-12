@@ -403,6 +403,7 @@
 
         <nav id="menuEscritorio" class="flex items-center gap-8">
             <a href="#inicio" class="nav-link">Inicio</a>
+            <a href="#centro-partidos" class="nav-link">Partidos en vivo</a>
             <a href="#funcionalidades" class="nav-link">Funcionalidades</a>
             <a href="#proyecto" class="nav-link">Sobre el proyecto</a>
             <a href="#como-funciona" class="nav-link">Cómo funciona</a>
@@ -447,6 +448,7 @@
          class="flex-col gap-5 px-6 pb-6">
 
         <a href="#inicio" class="nav-link">Inicio</a>
+            <a href="#centro-partidos" class="nav-link">Partidos en vivo</a>
         <a href="#funcionalidades" class="nav-link">Funcionalidades</a>
         <a href="#proyecto" class="nav-link">Sobre el proyecto</a>
         <a href="#como-funciona" class="nav-link">Cómo funciona</a>
@@ -505,6 +507,7 @@
             </p>
 
             <div class="flex flex-wrap gap-4 mt-9">
+                <a href="#centro-partidos" class="boton-blanco"><i class="fa-solid fa-futbol"></i> Ver partidos</a>
 
                 {% if user.is_authenticated %}
 
@@ -561,6 +564,54 @@
 <!-- ================================================== -->
 <!-- FUNCIONALIDADES -->
 <!-- ================================================== -->
+
+<section id="centro-partidos" class="seccion" style="background:#111;color:white;scroll-margin-top:90px">
+<div class="contenedor">
+<span class="subtitulo">Acceso público · Sin registro</span>
+<h2 class="titulo-seccion">Centro de partidos</h2>
+<p class="text-gray-300 mt-3 text-sm">Marcadores, goles, asistencias y jugador destacado. Actualización automática sin notificaciones.</p>
+<div class="flex flex-wrap gap-2 mt-6" id="filtros-publicos">
+<button type="button" class="boton-rojo" data-estado="en_vivo" aria-pressed="true">En vivo</button>
+<button type="button" class="boton-blanco" data-estado="proximos" aria-pressed="false">Próximos</button>
+<button type="button" class="boton-blanco" data-estado="finalizados" aria-pressed="false">Finalizados</button>
+</div>
+<p id="estado-publico" class="text-gray-400 text-sm mt-4">Cargando partidos…</p>
+<div id="lista-publica" class="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5"></div>
+<div class="flex flex-wrap items-center justify-center gap-3 mt-6"><button id="publico-anterior" class="boton-blanco" disabled>Anterior</button><span id="publico-pagina" class="text-sm"></span><button id="publico-siguiente" class="boton-blanco" disabled>Siguiente</button></div>
+</div></section>
+<script>
+(() => {
+ const lista=document.getElementById('lista-publica'), estado=document.getElementById('estado-publico'), anterior=document.getElementById('publico-anterior'), siguiente=document.getElementById('publico-siguiente');
+ let filtro='en_vivo', pagina=1, solicitud=0, ultima='';
+ const nodo=(tag, texto, clase='')=>{const e=document.createElement(tag);e.textContent=texto;e.className=clase;return e;};
+ function tarjeta(p){
+  const a=nodo('article','','bg-neutral-900 border border-neutral-700 rounded-xl p-4 sm:p-6 min-w-0 break-words');
+  a.append(nodo('p',p.campeonato+' · '+p.estado,'text-red-400 font-bold text-sm'),nodo('p',p.fecha+' · '+p.hora+(p.cancha?' · '+p.cancha:''),'text-gray-400 text-xs mt-2'));
+  const m=nodo('div','','grid grid-cols-[1fr_auto_1fr] gap-2 items-center text-center my-5');
+  m.append(nodo('strong',p.local,'text-sm sm:text-lg min-w-0'),nodo('strong',filtro==='proximos'?'vs':p.resultado_local+' - '+p.resultado_visitante,'text-2xl sm:text-4xl whitespace-nowrap'),nodo('strong',p.visitante,'text-sm sm:text-lg min-w-0'));a.append(m);
+  if(filtro==='en_vivo')a.append(nodo('p',p.periodo,'text-center text-gray-300 text-sm'));
+  if(p.penales_local!==null&&p.penales_visitante!==null)a.append(nodo('p','Penales: '+p.penales_local+' - '+p.penales_visitante,'text-center text-yellow-300 font-bold'));
+  if(filtro!=='proximos'){
+   a.append(nodo('h3','Goles y asistencias','font-bold text-xl mt-5 border-t border-neutral-700 pt-3'));
+   if(!p.goles.length)a.append(nodo('p','Sin goles registrados en el historial.','text-gray-400 text-sm mt-2'));
+   p.goles.forEach(g=>a.append(nodo('p',(g.minuto===null?'':g.minuto+"′ · ")+g.descripcion,'text-sm text-gray-200 py-2 border-b border-neutral-800')));
+   a.append(nodo('h3','Estadísticas individuales','font-bold text-xl mt-4'));
+   if(!p.estadisticas.length)a.append(nodo('p','Sin estadísticas registradas.','text-gray-400 text-sm'));
+   p.estadisticas.forEach(e=>a.append(nodo('p',e.jugador+' ('+e.equipo+') · Goles: '+e.goles+' · Asistencias: '+e.asistencias,'text-sm py-2')));
+   a.append(nodo('p','★ Mejor jugador: '+(p.mvp||'Pendiente de elección'),'text-yellow-300 font-bold mt-4'));
+  }return a;
+ }
+ async function cargar(){
+  const id=++solicitud;
+  try{const url=new URL("{% url 'partidos_publicos' %}",location.origin);url.searchParams.set('estado',filtro);url.searchParams.set('pagina',pagina);const r=await fetch(url,{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error();const d=await r.json();if(id!==solicitud)return;
+   const firma=JSON.stringify(d);if(firma!==ultima){lista.replaceChildren(...d.partidos.map(tarjeta));ultima=firma;}
+   pagina=d.pagina;document.getElementById('publico-pagina').textContent='Página '+pagina+' de '+d.paginas;anterior.disabled=pagina<=1;siguiente.disabled=pagina>=d.paginas;estado.textContent=d.total?d.total+' partidos · Actualizado '+new Date().toLocaleTimeString('es-CL'):'No hay partidos en esta categoría.';
+  }catch(e){if(id===solicitud)estado.textContent='No se pudo actualizar. Reintentando automáticamente…';}
+ }
+ document.querySelectorAll('#filtros-publicos button').forEach(b=>b.addEventListener('click',()=>{filtro=b.dataset.estado;pagina=1;ultima='';lista.replaceChildren();document.querySelectorAll('#filtros-publicos button').forEach(x=>{x.className=x===b?'boton-rojo':'boton-blanco';x.setAttribute('aria-pressed',String(x===b));});cargar();}));
+ anterior.addEventListener('click',()=>{if(pagina>1){pagina--;cargar();}});siguiente.addEventListener('click',()=>{pagina++;cargar();});cargar();setInterval(()=>{if(!document.hidden)cargar();},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)cargar();});
+})();
+</script>
 
 <section id="funcionalidades" class="seccion bg-gray-50">
 

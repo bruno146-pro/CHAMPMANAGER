@@ -13,7 +13,8 @@ from django.forms import ValidationError, modelform_factory
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_GET
+from django.http import JsonResponse
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from .models import Campeonato
@@ -4198,3 +4199,34 @@ def recursos_deportivos(request):
 def inicio_publico(request):
     """Muestra la página de presentación pública de CHAMPMANAGER."""
     return render(request, "Inicio_publico.html")
+
+
+@never_cache
+@require_GET
+def partidos_publicos(request):
+    """Datos deportivos públicos, sin notificaciones ni operaciones de escritura."""
+    estado = request.GET.get("estado", "en_vivo")
+    estados = {"en_vivo": ["en_juego", "descanso"], "proximos": ["programado"], "finalizados": ["finalizado"]}
+    if estado not in estados:
+        return JsonResponse({"error": "Estado inválido"}, status=400)
+    qs = Partido.objects.filter(estado__in=estados[estado]).select_related(
+        "id_campeonato", "equipo_local", "equipo_visitante", "jugador_destacado", "cancha"
+    ).prefetch_related(
+        Prefetch("eventos", queryset=EventoPartido.objects.filter(tipo__in=["gol_local", "gol_visitante"]).order_by("fecha_hora", "pk")),
+        Prefetch("estadistica_set", queryset=Estadistica.objects.filter(Q(goles__gt=0) | Q(asistencias__gt=0)).select_related("id_jugador", "id_jugador__id_equipo").order_by("-goles", "-asistencias", "pk"))
+    ).order_by(*(["fecha", "hora", "pk"] if estado == "proximos" else ["-fecha", "-hora", "-pk"]))
+    pagina = Paginator(qs, 6).get_page(request.GET.get("pagina", 1))
+    datos = []
+    for partido in pagina:
+        datos.append({
+            "id": partido.pk, "campeonato": partido.id_campeonato.nombre,
+            "local": partido.equipo_local.nombre, "visitante": partido.equipo_visitante.nombre,
+            "fecha": partido.fecha.strftime("%d/%m/%Y"), "hora": partido.hora.strftime("%H:%M") if partido.hora else "Por definir",
+            "cancha": partido.cancha.nombre if partido.cancha else "", "estado": partido.get_estado_display(),
+            "periodo": partido.get_periodo_display(), "resultado_local": partido.resultado_local, "resultado_visitante": partido.resultado_visitante,
+            "penales_local": partido.penales_local, "penales_visitante": partido.penales_visitante,
+            "mvp": str(partido.jugador_destacado) if partido.jugador_destacado else None,
+            "goles": [{"descripcion": e.descripcion, "minuto": e.minuto} for e in partido.eventos.all()],
+            "estadisticas": [{"jugador": str(e.id_jugador), "equipo": e.id_jugador.id_equipo.nombre, "goles": e.goles, "asistencias": e.asistencias} for e in partido.estadistica_set.all()],
+        })
+    return JsonResponse({"partidos": datos, "pagina": pagina.number, "paginas": pagina.paginator.num_pages, "total": pagina.paginator.count})
