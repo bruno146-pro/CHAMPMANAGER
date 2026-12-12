@@ -25,6 +25,7 @@ from .models import (
     Estadistica,
     EventoPartido,
     Jugador,
+    LanzamientoPenal,
     Partido,
     InscripcionEquipo,
     SolicitudCampeonato,
@@ -1747,6 +1748,10 @@ def lista_partidos(request):
             "equipo_local__jugador_set",
             "equipo_visitante__jugador_set",
 
+            # Lanzamientos de penales y sus jugadores/equipos
+            "lanzamientos_penales__jugador",
+            "lanzamientos_penales__equipo",
+
             # Estadísticas completas para la tabla del detalle
             Prefetch(
                 "estadistica_set",
@@ -1775,6 +1780,37 @@ def lista_partidos(request):
             for estadistica in partido.estadisticas_partido
             if estadistica.tarjetas_amarillas > 0 or estadistica.tarjetas_rojas > 0
         ]
+
+        # Preparar historial y siguiente equipo de la tanda de penales
+        partido.lanzamientos_penales_lista = list(
+            partido.lanzamientos_penales.all()
+        )
+
+        partido.es_copa_eliminatoria = (
+            partido.id_campeonato
+            and partido.id_campeonato.tipo == "copa"
+            and partido.ronda != "liga"
+        )
+
+        partido.equipo_siguiente_penal = None
+
+        if partido.periodo == "penales" and partido.equipo_inicia_penales_id:
+            cantidad_penales = len(partido.lanzamientos_penales_lista)
+
+            if cantidad_penales % 2 == 0:
+                equipo_id = partido.equipo_inicia_penales_id
+            else:
+                equipo_id = (
+                    partido.equipo_visitante_id
+                    if partido.equipo_inicia_penales_id == partido.equipo_local_id
+                    else partido.equipo_local_id
+                )
+
+            partido.equipo_siguiente_penal = (
+                partido.equipo_local
+                if equipo_id == partido.equipo_local_id
+                else partido.equipo_visitante
+            )
 
     # EQUIPOS DISPONIBLES SEGÚN EL USUARIO
     if request.user.is_staff:
@@ -1987,7 +2023,7 @@ def gestionar_evento_partido(request, pk):
 
             elif accion in ("gol_local", "gol_visitante"):
 
-                if partido.estado != "en_juego":
+                if partido.estado != "en_juego" or partido.periodo == "penales":
                     messages.error(
                         request,
                         "Solo puedes registrar goles durante el partido."
@@ -2167,7 +2203,7 @@ def gestionar_evento_partido(request, pk):
                 "tarjeta_roja"
             ):
 
-                if partido.estado != "en_juego":
+                if partido.estado != "en_juego" or partido.periodo == "penales":
                     messages.error(
                         request,
                         "Solo puedes registrar tarjetas durante el partido."
@@ -2337,6 +2373,10 @@ def gestionar_evento_partido(request, pk):
 
             elif accion == "iniciar_alargue_primer_tiempo":
 
+                if partido.id_campeonato.tipo != "copa" or partido.ronda == "liga":
+                    messages.error(request, "El alargue solo corresponde a eliminatorias de Copa.")
+                    return redirect("partidos")
+
                 if (
                     partido.estado != "en_juego"
                     or partido.periodo != "segundo_tiempo"
@@ -2441,6 +2481,246 @@ def gestionar_evento_partido(request, pk):
 
                 messages.success(request, mensaje_notificacion)
 
+
+            elif accion == "iniciar_penales":
+                if (
+                    partido.estado != "en_juego"
+                    or partido.periodo != "alargue_segundo_tiempo"
+                    or partido.id_campeonato.tipo != "copa"
+                    or partido.ronda == "liga"
+                    or partido.resultado_local != partido.resultado_visitante
+                    or partido.lanzamientos_penales.exists()
+                ):
+                    messages.error(request, "No corresponde iniciar la tanda de penales.")
+                    return redirect("partidos")
+
+                equipo_texto = (request.POST.get("equipo_inicia_penales") or request.POST.get("equipo_inicia_penales_id") or request.POST.get("equipo_id") or "").strip()
+                if equipo_texto not in (str(partido.equipo_local_id), str(partido.equipo_visitante_id)):
+                    messages.error(request, "Selecciona el equipo que ejecutará primero.")
+                    return redirect("partidos")
+
+                partido.equipo_inicia_penales_id = int(equipo_texto)
+                partido.periodo = "penales"
+                partido.penales_local = 0
+                partido.penales_visitante = 0
+                partido.equipo_clasificado = None
+                partido.save(update_fields=["equipo_inicia_penales", "periodo", "penales_local", "penales_visitante", "equipo_clasificado"])
+                mensaje_notificacion = "¡Comenzó la tanda de penales!"
+                EventoPartido.objects.create(partido=partido, tipo="iniciar_penales", descripcion=mensaje_notificacion)
+                messages.success(request, mensaje_notificacion)
+
+            # =========================================
+            # REGISTRAR LANZAMIENTO DE PENAL
+            # =========================================
+
+            elif accion == "registrar_penal":
+
+                if (
+                    partido.estado != "en_juego"
+                    or partido.periodo != "penales"
+                    or not partido.equipo_inicia_penales_id
+                ):
+                    messages.error(
+                        request,
+                        "El partido no se encuentra en una tanda de penales."
+                    )
+                    
+                    return redirect("partidos")
+
+                # Evitar registrar lanzamientos si la tanda ya tiene ganador.
+                if partido.equipo_clasificado_id:
+                    messages.error(
+                        request,
+                        "La tanda de penales ya tiene un ganador."
+                    )
+                    return redirect("partidos")
+
+
+                # Obtener los lanzamientos anteriores.
+                lanzamientos = list(
+                    LanzamientoPenal.objects
+                    .filter(partido=partido)
+                    .order_by("orden")
+                )
+
+                cantidad = len(lanzamientos)
+
+                # Determinar automáticamente el equipo que ejecuta.
+                if cantidad % 2 == 0:
+                    equipo_id = partido.equipo_inicia_penales_id
+                else:
+                    equipo_id = (
+                        partido.equipo_visitante_id
+                        if partido.equipo_inicia_penales_id
+                        == partido.equipo_local_id
+                        else partido.equipo_local_id
+                    )
+
+                # Validar jugador.
+                jugador_id = request.POST.get("id_jugador", "").strip()
+                jugador = None
+                if jugador_id.isascii() and jugador_id.isdecimal() and len(jugador_id) <= 10:
+                    jugador = Jugador.objects.filter(
+                        pk=jugador_id, id_equipo_id=equipo_id
+                    ).select_related("id_equipo").first()
+
+                if not jugador:
+                    messages.error(request, "Debes seleccionar un jugador del equipo que debe ejecutar el penal.")
+                    return redirect("partidos")
+
+                jugador_nombre = str(jugador)
+                convertido_texto = request.POST.get("convertido", "").strip()
+
+                if convertido_texto not in ["1", "0"]:
+                    messages.error(
+                        request,
+                        "Debes indicar si el penal fue convertido o fallado."
+                    )
+                    return redirect("partidos")
+
+                convertido = convertido_texto == "1"
+
+                # Registrar lanzamiento.
+                lanzamiento = LanzamientoPenal.objects.create(
+                    partido=partido,
+                    orden=cantidad + 1,
+                    equipo_id=equipo_id,
+                    jugador=jugador,
+                    convertido=convertido
+                )
+
+                lanzamientos.append(lanzamiento)
+
+                # Calcular intentos y goles de cada equipo.
+                intentos_local = sum(
+                    1 for p in lanzamientos
+                    if p.equipo_id == partido.equipo_local_id
+                )
+
+                intentos_visitante = sum(
+                    1 for p in lanzamientos
+                    if p.equipo_id == partido.equipo_visitante_id
+                )
+
+                goles_local = sum(
+                    1 for p in lanzamientos
+                    if p.equipo_id == partido.equipo_local_id
+                    and p.convertido
+                )
+
+                goles_visitante = sum(
+                    1 for p in lanzamientos
+                    if p.equipo_id == partido.equipo_visitante_id
+                    and p.convertido
+                )
+
+                partido.penales_local = goles_local
+                partido.penales_visitante = goles_visitante
+
+                # Determinar si ya existe un ganador.
+                ganador_id = None
+
+                if intentos_local <= 5 and intentos_visitante <= 5:
+                    restantes_local = 5 - intentos_local
+                    restantes_visitante = 5 - intentos_visitante
+                    if goles_local > goles_visitante + restantes_visitante:
+                        ganador_id = partido.equipo_local_id
+                    elif goles_visitante > goles_local + restantes_local:
+                        ganador_id = partido.equipo_visitante_id
+                elif intentos_local == intentos_visitante and goles_local != goles_visitante:
+                    ganador_id = (
+                        partido.equipo_local_id if goles_local > goles_visitante
+                        else partido.equipo_visitante_id
+                    )
+
+                # Registrar acontecimiento en el historial.
+                tipo_evento = (
+                    "penal_convertido"
+                    if convertido
+                    else "penal_fallado"
+                )
+
+                resultado_texto = (
+                    "convertido"
+                    if convertido
+                    else "fallado"
+                )
+
+                mensaje_notificacion = (
+                    f"Penal {resultado_texto}: {jugador} "
+                    f"({jugador.id_equipo.nombre}). "
+                    f"Resultado de penales: "
+                    f"{goles_local} - {goles_visitante}"
+                )
+
+                EventoPartido.objects.create(
+                    partido=partido,
+                    jugador=jugador,
+                    tipo=tipo_evento,
+                    descripcion=mensaje_notificacion
+                )
+
+                # Finalizar si existe un ganador.
+                if ganador_id is not None:
+
+                    partido.equipo_clasificado_id = ganador_id
+                    partido.estado = "finalizado"
+
+                    ganador = (
+                        partido.equipo_local
+                        if ganador_id == partido.equipo_local_id
+                        else partido.equipo_visitante
+                    )
+
+                    mensaje_notificacion += (
+                        f". ¡{ganador.nombre} gana la tanda de penales!"
+                    )
+
+                    EventoPartido.objects.create(
+                        partido=partido,
+                        tipo="partido_finalizado",
+                        descripcion=mensaje_notificacion
+                    )
+
+                    # Actualizar campeón si corresponde a la final de Copa.
+                    campeonato = (
+                        Campeonato.objects
+                        .select_for_update()
+                        .filter(pk=partido.id_campeonato_id)
+                        .first()
+                    )
+
+                    if (
+                        campeonato
+                        and campeonato.tipo == "copa"
+                        and partido.ronda == "final"
+                    ):
+                        campeonato.campeon_id = ganador_id
+                        campeonato.estado = "finalizado"
+
+                        campeonato.save(
+                            update_fields=["campeon", "estado"]
+                        )
+
+                        mensaje_notificacion += (
+                            f" ¡{ganador.nombre} es el campeón "
+                            f"de {campeonato.nombre}!"
+                        )
+
+                partido.save(
+                    update_fields=[
+                        "penales_local",
+                        "penales_visitante",
+                        "equipo_clasificado",
+                        "estado"
+                    ]
+                )
+
+                messages.success(
+                    request,
+                    mensaje_notificacion
+                )
+
             # =========================================
             # FINALIZAR PARTIDO Y DETERMINAR CAMPEÓN
             # =========================================
@@ -2457,6 +2737,45 @@ def gestionar_evento_partido(request, pk):
                     messages.error(
                         request,
                         "No corresponde finalizar el partido en este momento."
+                    )
+                    return redirect("partidos")
+
+                # Evitar finalizar una eliminatoria de Copa empatada
+                # sin completar el alargue y la tanda de penales.
+
+                campeonato_validacion = (
+                    Campeonato.objects
+                    .filter(pk=partido.id_campeonato_id)
+                    .first()
+                )
+
+                es_copa_eliminatoria = (
+                    campeonato_validacion
+                    and campeonato_validacion.tipo == "copa"
+                    and partido.ronda != "liga"
+                )
+
+                if (
+                    es_copa_eliminatoria
+                    and partido.resultado_local == partido.resultado_visitante
+                    and partido.periodo == "segundo_tiempo"
+                ):
+                    messages.error(
+                        request,
+                        "El partido está empatado. Debes completar "
+                        "el alargue antes de finalizarlo."
+                    )
+                    return redirect("partidos")
+
+                if (
+                    es_copa_eliminatoria
+                    and partido.resultado_local == partido.resultado_visitante
+                    and partido.periodo == "alargue_segundo_tiempo"
+                ):
+                    messages.error(
+                        request,
+                        "El partido continúa empatado. Debes iniciar "
+                        "la tanda de penales."
                     )
                     return redirect("partidos")
 
@@ -2667,13 +2986,16 @@ def gestionar_evento_partido(request, pk):
             
             if mensaje_notificacion:
                 datos = {
-                    "tipo": accion,
+                    "tipo": tipo_evento if accion == "registrar_penal" else accion,
                     "mensaje": mensaje_notificacion,
                     "partido_id": partido.pk,
                     "equipo_local": partido.equipo_local.nombre,
                     "equipo_visitante": partido.equipo_visitante.nombre,
                     "resultado_local": partido.resultado_local,
                     "resultado_visitante": partido.resultado_visitante,
+                    "penales_local": partido.penales_local,
+                    "penales_visitante": partido.penales_visitante,
+                    "equipo_clasificado": partido.equipo_clasificado_id,
                     "estado": partido.estado,
                     "periodo": partido.periodo,
                     "minuto": minuto,
