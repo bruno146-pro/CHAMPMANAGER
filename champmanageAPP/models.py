@@ -559,3 +559,19 @@ class LanzamientoPenal(models.Model):
     def __str__(self):
         resultado = "Convertido" if self.convertido else "Fallado"
         return f"{self.jugador} - {resultado}"
+
+class HistorialActividad(models.Model):
+    usuario = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    nombre_usuario = models.CharField(max_length=150)
+    rol = models.CharField(max_length=30)
+    modulo = models.CharField(max_length=60, db_index=True)
+    accion = models.CharField(max_length=80, db_index=True)
+    detalle = models.TextField()
+    fecha = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "historial_actividad"
+        ordering = ["-fecha", "-pk"]
+
+    def __str__(self):
+        return f"{self.nombre_usuario}: {self.accion}"

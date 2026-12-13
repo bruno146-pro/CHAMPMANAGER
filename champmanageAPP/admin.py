@@ -91,3 +91,21 @@ class EstadisticaAdmin(admin.ModelAdmin):
         "tarjetas_rojas",
     )
     ordering = ("-goles", "-asistencias")
+
+
+from .models import HistorialActividad
+
+@admin.register(HistorialActividad)
+class HistorialActividadAdmin(admin.ModelAdmin):
+    list_display = ("fecha", "nombre_usuario", "rol", "modulo", "accion")
+    search_fields = ("nombre_usuario", "detalle")
+    list_filter = ("modulo", "accion", "fecha")
+    readonly_fields = ("usuario", "nombre_usuario", "rol", "modulo", "accion", "detalle", "fecha")
+    def has_add_permission(self, request):
+        return False
+    def has_change_permission(self, request, obj=None):
+        return False
+    def has_delete_permission(self, request, obj=None):
+        return False
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff

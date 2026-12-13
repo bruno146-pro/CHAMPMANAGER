@@ -147,6 +147,7 @@ def _guardar_modelo(
                 with transaction.atomic():
                     form.save()
 
+                _registrar_historial(request, modelo.__name__, ("Editar" if instancia is not None else "Crear"), 'Registro guardado correctamente.', form.instance)
                 messages.success(
                     request,
                     "Registro guardado correctamente."
@@ -183,6 +184,7 @@ def _eliminar_modelo(request, objeto, nombre_url, descripcion):
         with transaction.atomic():
             objeto.delete()
 
+        _registrar_historial(request, objeto.__class__.__name__, "Eliminar", f'{descripcion} eliminado correctamente.', objeto)
         messages.success(
             request,
             f"{descripcion} eliminado correctamente."
@@ -756,6 +758,7 @@ def solicitar_campeonato(request, pk):
             estado="pendiente"
         )
 
+    _registrar_historial(request, 'Campeonato', 'Solicitar campeonato', f'Solicitud enviada correctamente para el equipo {equipo.nombre}.', equipo)
     messages.success(
         request,
         f"Solicitud enviada correctamente para el equipo {equipo.nombre}."
@@ -875,6 +878,7 @@ def gestionar_solicitud(request, pk):
                     update_fields=["estado"]
                 )
 
+                _registrar_historial(request, 'Solicitud', accion, f'El equipo {solicitud.equipo.nombre} fue inscrito en {campeonato.nombre}.', solicitud)
                 messages.success(
                     request,
                     f"El equipo {solicitud.equipo.nombre} "
@@ -893,6 +897,7 @@ def gestionar_solicitud(request, pk):
                     update_fields=["estado"]
                 )
 
+                _registrar_historial(request, 'Solicitud', accion, 'La solicitud fue rechazada.', solicitud)
                 messages.success(
                     request,
                     "La solicitud fue rechazada."
@@ -1032,6 +1037,7 @@ def generar_llaves_copa(request, pk):
         Partido.objects.bulk_create([Partido(id_campeonato=copa, fecha=copa.fecha_inicio, ronda=RONDAS_COPA[len(orden)], numero_partido=i//2+1, equipo_local_id=orden[i], equipo_visitante_id=orden[i+1]) for i in range(0,len(orden),2)])
         copa.fixture_generado = True
         copa.save(update_fields=["fixture_generado"])
+    _registrar_historial(request, 'Campeonato', 'Generar llaves copa', 'Llaves de Copa generadas correctamente.', campeonato)
     messages.success(request, "Llaves de Copa generadas correctamente.")
     return redirect("campeonatos")
 
@@ -1232,6 +1238,7 @@ def generar_fixture_liga(request, pk):
                 update_fields=["fixture_generado"]
             )
 
+        _registrar_historial(request, 'Campeonato', 'Generar fixture liga', f'Fixture generado correctamente. Se crearon {len(partidos_creados)} partidos en {total_jornadas_por_rueda * 2} jornadas.', campeonato)
         messages.success(
             request,
             f"Fixture generado correctamente. "
@@ -1302,6 +1309,7 @@ def editar_campeonato(request, pk):
                 with transaction.atomic():
                     formulario.save()
 
+                _registrar_historial(request, 'Campeonato', 'Editar campeonato', 'El campeonato se actualizó correctamente.', formulario.instance)
                 messages.success(
                     request,
                     "El campeonato se actualizó correctamente."
@@ -1459,6 +1467,7 @@ def crear_equipo(request):
 
                 equipo.save()
 
+            _registrar_historial(request, 'Equipo', 'Crear equipo', f'El equipo {equipo.nombre} fue creado correctamente.', equipo)
             messages.success(
                 request,
                 f"El equipo {equipo.nombre} fue creado correctamente."
@@ -1539,6 +1548,7 @@ def editar_equipo(request, pk):
         try:
             formulario.save()
 
+            _registrar_historial(request, 'Equipo', 'Editar equipo', 'El equipo se actualizó correctamente.', equipo)
             messages.success(
                 request,
                 "El equipo se actualizó correctamente."
@@ -1689,6 +1699,7 @@ def crear_jugador(request):
             with transaction.atomic():
                 formulario.save()
 
+            _registrar_historial(request, 'Jugador', 'Crear jugador', 'Jugador registrado correctamente.', formulario.instance)
             messages.success(
                 request,
                 "Jugador registrado correctamente."
@@ -1755,6 +1766,7 @@ def editar_jugador(request, pk):
             with transaction.atomic():
                 formulario.save()
 
+            _registrar_historial(request, 'Jugador', 'Editar jugador', 'Jugador actualizado correctamente.', formulario.instance)
             messages.success(
                 request,
                 "Jugador actualizado correctamente."
@@ -3117,6 +3129,7 @@ def gestionar_evento_partido(request, pk):
                 _avanzar_copa(partido)
 
             if mensaje_notificacion:
+                _registrar_historial(request, "Partido", tipo_evento if accion == "registrar_penal" else accion, mensaje_notificacion, partido)
                 datos = {
                     "tipo": tipo_evento if accion == "registrar_penal" else accion,
                     "mensaje": mensaje_notificacion,
@@ -3299,6 +3312,7 @@ def asignar_jugador_destacado(request, pk):
         partido.jugador_destacado = None
         partido.save(update_fields=["jugador_destacado"])
 
+        _registrar_historial(request, 'Jugador', 'Asignar jugador destacado', 'Se quitó el jugador destacado del partido.', partido)
         messages.success(
             request,
             "Se quitó el jugador destacado del partido."
@@ -3324,6 +3338,7 @@ def asignar_jugador_destacado(request, pk):
     partido.jugador_destacado = jugador
     partido.save(update_fields=["jugador_destacado"])
 
+    _registrar_historial(request, 'Jugador', 'Asignar jugador destacado', f'{jugador.nombre} {jugador.apellido} fue seleccionado como MVP.', partido)
     messages.success(
         request,
         f"{jugador.nombre} {jugador.apellido} fue seleccionado como MVP."
@@ -3591,11 +3606,13 @@ def registrar_sancion(request):
         return redirect("sanciones")
 
     if creado:
+        _registrar_historial(request, 'Sancion', 'Registrar sancion', 'Sanción registrada correctamente.', None)
         messages.success(
             request,
             "Sanción registrada correctamente."
         )
     else:
+        _registrar_historial(request, 'Sancion', 'Registrar sancion', 'Sanción actualizada correctamente.', None)
         messages.success(
             request,
             "Sanción actualizada correctamente."
@@ -3641,6 +3658,7 @@ def editar_sancion(request, pk):
                 ]
             )
 
+            _registrar_historial(request, 'Sancion', 'Editar sancion', 'La sanción se actualizó correctamente.', sancion)
             messages.success(
                 request,
                 "La sanción se actualizó correctamente."
@@ -3686,6 +3704,7 @@ def eliminar_sancion(request, pk):
             ]
         )
 
+    _registrar_historial(request, 'Sancion', 'Eliminar sancion', 'La sanción se eliminó correctamente.', None)
     messages.success(
         request,
         "La sanción se eliminó correctamente."
@@ -4194,6 +4213,7 @@ def recursos_deportivos(request):
             try:
                 arbitro.full_clean()
                 arbitro.save()
+                _registrar_historial(request, 'Recursos', accion, 'Árbitro registrado correctamente.', arbitro)
                 messages.success(request, "Árbitro registrado correctamente.")
             except ValidationError as error:
                 for mensaje in error.messages:
@@ -4214,6 +4234,7 @@ def recursos_deportivos(request):
             try:
                 arbitro.full_clean()
                 arbitro.save()
+                _registrar_historial(request, 'Recursos', accion, 'Árbitro actualizado correctamente.', arbitro)
                 messages.success(request, "Árbitro actualizado correctamente.")
             except ValidationError as error:
                 for mensaje in error.messages:
@@ -4231,6 +4252,7 @@ def recursos_deportivos(request):
             try:
                 cancha.full_clean()
                 cancha.save()
+                _registrar_historial(request, 'Recursos', accion, 'Cancha registrada correctamente.', cancha)
                 messages.success(request, "Cancha registrada correctamente.")
             except ValidationError as error:
                 for mensaje in error.messages:
@@ -4249,6 +4271,7 @@ def recursos_deportivos(request):
             try:
                 cancha.full_clean()
                 cancha.save()
+                _registrar_historial(request, 'Recursos', accion, 'Cancha actualizada correctamente.', cancha)
                 messages.success(request, "Cancha actualizada correctamente.")
             except ValidationError as error:
                 for mensaje in error.messages:
@@ -4268,6 +4291,7 @@ def recursos_deportivos(request):
                 )
             else:
                 arbitro.delete()
+                _registrar_historial(request, 'Recursos', accion, 'Árbitro eliminado correctamente.', arbitro)
                 messages.success(request, "Árbitro eliminado correctamente.")
 
         # -----------------------------------------
@@ -4284,6 +4308,7 @@ def recursos_deportivos(request):
                 )
             else:
                 cancha.delete()
+                _registrar_historial(request, 'Recursos', accion, 'Cancha eliminada correctamente.', cancha)
                 messages.success(request, "Cancha eliminada correctamente.")
 
         else:
@@ -4448,3 +4473,47 @@ def descargar_acta_partido(request, pk):
     doc.build(story, onFirstPage=pie, onLaterPages=pie)
     buffer.seek(0)
     return FileResponse(buffer, as_attachment=True, filename=f"acta_partido_{pk}.pdf", content_type="application/pdf")
+
+
+from .models import HistorialActividad
+from django.utils.dateparse import parse_date
+
+
+def _registrar_historial(request, modulo, accion, detalle, objeto=None):
+    if not request.user.is_authenticated:
+        return
+    if objeto is not None:
+        detalle = f"{detalle} | {objeto}"
+    HistorialActividad.objects.create(
+        usuario=request.user, nombre_usuario=request.user.get_username(),
+        rol="Superadministrador" if request.user.is_superuser else "Administrador" if request.user.is_staff else "Delegado",
+        modulo=modulo, accion=accion, detalle=str(detalle),
+    )
+
+
+@admin_required
+@never_cache
+@require_GET
+def historial_actividad(request):
+    registros = HistorialActividad.objects.all()
+    filtros = {k: request.GET.get(k, "").strip()[:150] for k in ("q", "modulo", "accion", "fecha")}
+    if filtros["q"]:
+        registros = registros.filter(Q(nombre_usuario__icontains=filtros["q"]) | Q(detalle__icontains=filtros["q"]))
+    for campo in ("modulo", "accion"):
+        if filtros[campo]:
+            registros = registros.filter(**{campo: filtros[campo]})
+    try:
+        fecha = parse_date(filtros["fecha"])
+    except ValueError:
+        fecha = None
+    if fecha:
+        registros = registros.filter(fecha__date=fecha)
+    pagina = Paginator(registros, 15).get_page(request.GET.get("pagina"))
+    parametros = request.GET.copy()
+    parametros.pop("pagina", None)
+    return render(request, "Indexadmin.html", {
+        "modo_historial": True, "historial": pagina, "filtros": filtros,
+        "parametros": parametros.urlencode(),
+        "modulos_historial": HistorialActividad.objects.order_by("modulo").values_list("modulo", flat=True).distinct(),
+        "acciones_historial": HistorialActividad.objects.order_by("accion").values_list("accion", flat=True).distinct(),
+    })
