@@ -725,6 +725,12 @@
                                                 <i class="fa-solid fa-chevron-down"></i> Ver partido
                                             {% endif %}
                                         </button>
+                                            {% if partido.estado == "finalizado" %}
+                                                <a href="{% url 'descargar_acta_partido' partido.pk %}" class="action-btn btn-red">
+                                                    <i class="fa-solid fa-file-pdf"></i> Descargar acta PDF
+                                                </a>
+                                            {% endif %}
+
                                     </td>
 
                                     {% if user.is_staff %}

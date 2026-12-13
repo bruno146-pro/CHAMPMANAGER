@@ -4366,3 +4366,85 @@ def rankings_publicos(request):
                 encuentros.append({'numero': e['numero'], 'local': p.equipo_local.nombre if p else 'Por definir', 'visitante': p.equipo_visitante.nombre if p else 'Por definir', 'marcador': f'{p.resultado_local} - {p.resultado_visitante}' if p and p.estado != 'programado' else 'vs', 'penales': f'{p.penales_local} - {p.penales_visitante}' if p and p.penales_local is not None and p.penales_visitante is not None else None, 'clasificado': p.equipo_clasificado.nombre if p and p.equipo_clasificado else None})
             respuesta['rondas'].append({'nombre': ronda['nombre'], 'encuentros': encuentros})
     return JsonResponse(respuesta)
+
+# ACTA PDF: acceso restringido a participantes y administradores.
+@never_cache
+@login_required(login_url="login")
+@require_GET
+def descargar_acta_partido(request, pk):
+    from io import BytesIO
+    from xml.sax.saxutils import escape
+    from django.http import FileResponse
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
+
+    partidos = Partido.objects.filter(estado="finalizado").select_related(
+        "id_campeonato", "equipo_local", "equipo_visitante", "arbitro",
+        "cancha", "jugador_destacado", "equipo_clasificado")
+    if not request.user.is_staff:
+        partidos = partidos.filter(Q(equipo_local__usuario_delegado=request.user) |
+                                   Q(equipo_visitante__usuario_delegado=request.user))
+    partido = get_object_or_404(partidos, pk=pk)
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=36, rightMargin=36,
+                            topMargin=42, bottomMargin=42, title=f"Acta partido {pk}")
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="CeldaActa", fontName="Helvetica", fontSize=9, leading=12, splitLongWords=True))
+    styles.add(ParagraphStyle(name="CabeceraActa", parent=styles["CeldaActa"], fontName="Helvetica-Bold", textColor=colors.white))
+    styles["Heading2"].textColor = colors.HexColor("#b91c1c")
+    story = []
+    def p(value, style="BodyText"):
+        return Paragraph(escape(str(value)), styles[style])
+    def tabla(titulo, headers, rows, widths):
+        story.append(p(titulo, "Heading2"))
+        if not rows:
+            story.append(p("Sin registros."))
+            return
+        data = [[p(x, "CabeceraActa") for x in headers]] + [[p(x, "CeldaActa") for x in row] for row in rows]
+        t = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
+        t.setStyle(TableStyle([("BACKGROUND", (0,0), (-1,0), colors.HexColor("#111827")),
+            ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f3f4f6")]),
+            ("VALIGN", (0,0), (-1,-1), "TOP"), ("BOTTOMPADDING", (0,0), (-1,-1), 7),
+            ("TOPPADDING", (0,0), (-1,-1), 7)]))
+        story.extend([t, Spacer(1, 8)])
+    story.extend([p("CHAMPMANAGER", "Title"), p("ACTA OFICIAL DEL PARTIDO", "Heading2"),
+                  p(f"{partido.id_campeonato.nombre} | {partido.get_ronda_display() or 'Sin ronda'} | Partido #{pk}"),
+                  p(f"{partido.equipo_local}  {partido.resultado_local} - {partido.resultado_visitante}  {partido.equipo_visitante}", "Heading1")])
+    if partido.penales_local is not None and partido.penales_visitante is not None:
+        story.append(p(f"Tanda de penales: {partido.penales_local} - {partido.penales_visitante}"))
+    ganador = partido.equipo_clasificado
+    if not ganador:
+        if partido.resultado_local > partido.resultado_visitante:
+            ganador = partido.equipo_local
+        elif partido.resultado_visitante > partido.resultado_local:
+            ganador = partido.equipo_visitante
+        elif partido.penales_local is not None and partido.penales_visitante is not None:
+            if partido.penales_local != partido.penales_visitante:
+                ganador = partido.equipo_local if partido.penales_local > partido.penales_visitante else partido.equipo_visitante
+    for texto in [f"Estado: Finalizado", f"Fecha: {partido.fecha:%d/%m/%Y} | Hora: {partido.hora.strftime('%H:%M') if partido.hora else 'Sin asignar'}",
+                  f"Cancha: {partido.cancha or 'Sin asignar'}", f"Árbitro: {partido.arbitro or 'Sin asignar'}",
+                  f"Resultado: {ganador or 'Empate'}", f"MVP: {partido.jugador_destacado or 'Sin asignar'}"]:
+        story.append(p(texto))
+    tabla("Estadísticas individuales", ["Jugador", "Equipo", "G", "A", "TA", "TR"],
+          [[s.id_jugador, s.id_jugador.id_equipo, s.goles, s.asistencias, s.tarjetas_amarillas, s.tarjetas_rojas]
+           for s in Estadistica.objects.filter(id_partido=partido).select_related("id_jugador__id_equipo").order_by("id_jugador__id_equipo__nombre", "id_jugador__apellido")], [155, 168, 45, 45, 45, 45])
+    story.append(p("G: goles | A: asistencias | TA: amarillas | TR: rojas. Los penales de la tanda se registran aparte."))
+    tabla("Acontecimientos", ["Min.", "Evento", "Jugador / descripción"],
+          [[e.minuto if e.minuto is not None else "-", e.get_tipo_display(), " | ".join(filter(None, [str(e.jugador) if e.jugador else "", e.descripcion])) or "-"]
+           for e in partido.eventos.select_related("jugador").order_by("fecha_hora", "pk")], [40, 160, 303])
+    penales = [[l.orden, l.equipo, l.jugador or "Sin registro", "Convertido" if l.convertido else "Fallado"]
+               for l in partido.lanzamientos_penales.select_related("equipo", "jugador").order_by("orden")]
+    if penales:
+        tabla("Lanzamientos de penales", ["N°", "Equipo", "Jugador", "Resultado"], penales, [35, 155, 208, 105])
+    story.append(KeepTogether([Spacer(1, 32), p("________________________        ________________________"), p("Firma del árbitro                                      Firma del administrador"), Spacer(1, 8), p("Acta generada a partir de los registros del sistema; pendiente de firma.")]))
+    def pie(canvas, doc):
+        canvas.setStrokeColor(colors.HexColor("#dc2626"))
+        canvas.line(36, 32, A4[0]-36, 32)
+        canvas.setFont("Helvetica", 8)
+        canvas.drawString(36, 20, f"CHAMPMANAGER | Partido #{pk}")
+        canvas.drawRightString(A4[0]-36, 20, f"Página {doc.page}")
+    doc.build(story, onFirstPage=pie, onLaterPages=pie)
+    buffer.seek(0)
+    return FileResponse(buffer, as_attachment=True, filename=f"acta_partido_{pk}.pdf", content_type="application/pdf")
