@@ -644,7 +644,7 @@
 
                                     <td class="px-5 py-4">
                                         <p class="font-semibold text-gray-900">
-                                            {{ partido.id_campeonato.nombre|default:"Sin campeonato" }}
+                                            {{ partido.id_campeonato.nombre|default:"Sin campeonato" }}<div class="text-xs text-gray-500 mt-1">Árbitro: {{ partido.arbitro|default:"Por definir" }}<br>Cancha: {{ partido.cancha|default:"Por definir" }}</div>
                                         </p>
                                     </td>
 
@@ -740,10 +740,17 @@
                                         <td class="px-5 py-4">
                                             <div class="flex items-center gap-2">
 
-                                                <a href="{% url 'editar_partido' partido.id_partido %}"
+                                                {% if partido.estado == "programado" %}<details class="rounded-lg border p-3 mt-2" id="configurar-{{ partido.pk }}"><summary class="cursor-pointer font-bold text-blue-700">Configurar partido</summary>
+<form method="post" action="{% url 'configurar_partido' partido.pk %}" class="space-y-2 mt-3">{% csrf_token %}
+<label class="block">Fecha<input class="field" type="date" name="fecha" value="{{ partido.fecha|date:'Y-m-d' }}" required></label>
+<label class="block">Hora<input class="field" type="time" name="hora" value="{{ partido.hora|time:'H:i' }}" required></label>
+<label class="block">Árbitro<select class="field" name="arbitro" required><option value="">Seleccionar árbitro</option>{% for arbitro in arbitros %}<option value="{{ arbitro.pk }}" {% if partido.arbitro_id == arbitro.pk %}selected{% endif %}>{{ arbitro }}</option>{% endfor %}</select></label>
+<label class="block">Cancha<select class="field" name="cancha" required><option value="">Seleccionar cancha</option>{% for cancha in canchas %}<option value="{{ cancha.pk }}" {% if partido.cancha_id == cancha.pk %}selected{% endif %}>{{ cancha }}</option>{% endfor %}</select></label>
+<button class="action-btn btn-blue w-full" type="submit">Guardar programación</button></form></details>{% endif %}
+{% if not partido.id_campeonato.fixture_generado %}                                                <a href="{% url 'editar_partido' partido.id_partido %}"
                                                    class="action-btn btn-edit">
                                                     <i class="fa-solid fa-pen-to-square"></i> Editar
-                                                </a>
+                                                </a>{% endif %}
 
                                                 <form method="post"
                                                       action="{% url 'eliminar_partido' partido.id_partido %}"
@@ -918,7 +925,7 @@
                                                     {% if partido.estado == "programado" %}
 
                                                         <p class="text-sm text-gray-500 mb-4">
-                                                            El encuentro está programado. Puedes iniciarlo cuando corresponda.
+                                                            El encuentro está programado. Configura la hora, el árbitro y la cancha antes de iniciarlo.
                                                         </p>
 
                                                         <form method="post"
@@ -926,7 +933,7 @@
                                                             {% csrf_token %}
                                                             <input type="hidden" name="accion" value="iniciar">
 
-                                                            <button type="submit" class="action-btn btn-green w-full">
+                                                            <button type="submit" class="action-btn btn-green w-full" {% if not partido.hora or not partido.arbitro_id or not partido.cancha_id %}disabled style="opacity:.5;cursor:not-allowed"{% endif %}>
                                                                 <i class="fa-solid fa-play"></i>
                                                                 Iniciar partido
                                                             </button>

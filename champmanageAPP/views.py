@@ -1848,6 +1848,7 @@ def lista_partidos(request):
             "equipo_visitante",
             "jugador_destacado",
             "jugador_destacado__id_equipo",
+            "arbitro", "cancha",
         )
         .prefetch_related(
             # Acontecimientos y jugador asociado
@@ -1934,6 +1935,8 @@ def lista_partidos(request):
         "total_partidos": partidos.count(),
         "campeonatos": Campeonato.objects.order_by("nombre"),
         "equipos": equipos,
+        "arbitros": Arbitro.objects.order_by("apellido", "nombre") if request.user.is_staff else [],
+        "canchas": Cancha.objects.order_by("nombre") if request.user.is_staff else [],
     }
 
     return render(
@@ -2113,6 +2116,10 @@ def gestionar_evento_partido(request, pk):
                         request,
                         "Este partido no se encuentra programado."
                     )
+                    return redirect("partidos")
+
+                if partido.hora is None or not partido.arbitro_id or not partido.cancha_id:
+                    messages.error(request, "Configura la hora, el árbitro y la cancha antes de iniciar el partido.")
                     return redirect("partidos")
 
                 partido.estado = "en_juego"
@@ -4575,3 +4582,25 @@ def editar_escudo(request, pk):
         _registrar_historial(request, "Equipo", "Cambiar escudo", equipo.nombre)
     messages.success(request, "Escudo actualizado correctamente.")
     return redirect("equipos")
+
+
+@admin_required
+@require_POST
+def configurar_partido(request, pk):
+    with transaction.atomic():
+        partido = get_object_or_404(Partido.objects.select_for_update(), pk=pk)
+        if partido.estado != "programado":
+            messages.error(request, "Solo puedes configurar partidos programados.")
+            return redirect("partidos")
+        Formulario = modelform_factory(Partido, fields=["fecha", "hora", "arbitro", "cancha"])
+        form = Formulario(request.POST, instance=partido)
+        for campo in ("hora", "arbitro", "cancha"):
+            form.fields[campo].required = True
+        if not form.is_valid():
+            messages.error(request, "Programación inválida: " + "; ".join(str(error) for errores in form.errors.values() for error in errores))
+            return redirect("partidos")
+        partido = form.save(commit=False)
+        partido.save(update_fields=["fecha", "hora", "arbitro", "cancha"])
+        _registrar_historial(request, "Partido", "Editar", "Programación actualizada: fecha, hora, árbitro y cancha.", partido)
+    messages.success(request, "Programación guardada correctamente.")
+    return redirect("partidos")

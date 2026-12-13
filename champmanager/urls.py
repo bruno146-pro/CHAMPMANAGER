@@ -73,6 +73,7 @@ urlpatterns = [
     path("jugadores/eliminar/<int:pk>/", views.eliminar_jugador, name="eliminar_jugador"),
 
     # PARTIDOS
+    path("partidos/<int:pk>/configurar/", views.configurar_partido, name="configurar_partido"),
     path("partidos/<int:pk>/acta/", views.descargar_acta_partido, name="descargar_acta_partido"),
     path("partidos/", views.lista_partidos, name="partidos"),
     path("partidos/crear/", views.crear_partido, name="crear_partido"),
