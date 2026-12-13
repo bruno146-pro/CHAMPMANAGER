@@ -358,6 +358,13 @@ class PruebasChampmanager(TestCase):
             self.accion_partido("registrar_penal",id_jugador=local.pk,convertido=1)
             self.accion_partido("registrar_penal",id_jugador=visita.pk,convertido=0)
         self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado,"descanso")
+        self.accion_partido("partido_finalizado")
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado,"descanso")
+        self.client.post(reverse("asignar_jugador_destacado",args=[self.partido.pk]),{"jugador_destacado":self.jugador.pk})
+        self.accion_partido("partido_finalizado")
+        self.partido.refresh_from_db()
         self.assertEqual(self.partido.estado,"finalizado")
         self.assertEqual(self.partido.equipo_clasificado_id,self.local.pk)
         self.assertEqual((self.partido.resultado_local,self.partido.resultado_visitante),(0,0))
@@ -367,6 +374,7 @@ class PruebasChampmanager(TestCase):
         partido.estado="descanso"
         partido.periodo="segundo_tiempo"
         partido.resultado_local=1
+        partido.jugador_destacado=Jugador.objects.filter(id_equipo=partido.equipo_local).first() or Jugador.objects.create(nombre="MVP",apellido="Prueba",id_equipo=partido.equipo_local)
         partido.save()
         self.client.force_login(self.admin)
         self.accion_partido("partido_finalizado")
@@ -407,6 +415,7 @@ class PruebasChampmanager(TestCase):
         self.assertEqual(r.json()["asistidores"][0]["total"],1)
 
     def test_31_acta_pdf(self):
+        self.partido.jugador_destacado=self.jugador
         self.partido.estado="finalizado"
         self.partido.save()
         self.client.force_login(self.admin)
@@ -415,6 +424,7 @@ class PruebasChampmanager(TestCase):
         self.assertTrue(b"".join(r.streaming_content).startswith(b"%PDF-"))
 
     def test_32_permisos_acta(self):
+        self.partido.jugador_destacado=self.jugador
         self.partido.estado="finalizado"
         self.partido.save()
         ajeno=User.objects.create_user(username="ajeno")
@@ -549,3 +559,33 @@ class PruebasChampmanager(TestCase):
         for jugador in (self.jugador, visita, self.jugador):
             self.accion_partido("registrar_penal", id_jugador=jugador.pk, convertido=1)
         self.assertEqual(LanzamientoPenal.objects.filter(partido=self.partido).count(), 3)
+
+    def test_48_finalizar_sin_mvp(self):
+        self.client.force_login(self.admin)
+        self.partido.estado="descanso"
+        self.partido.periodo="segundo_tiempo"
+        self.partido.save()
+        self.accion_partido("partido_finalizado")
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado,"descanso")
+
+    def test_49_mvp_antes_de_finalizar(self):
+        self.iniciar()
+        self.client.post(reverse("asignar_jugador_destacado",args=[self.partido.pk]),{"jugador_destacado":self.jugador.pk})
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.jugador_destacado_id,self.jugador.pk)
+
+    def test_50_pdf_sin_mvp(self):
+        self.client.force_login(self.admin)
+        self.partido.estado="finalizado"
+        self.partido.save()
+        self.assertEqual(self.client.get(reverse("descargar_acta_partido",args=[self.partido.pk])).status_code,404)
+
+    def test_51_no_quitar_mvp(self):
+        self.client.force_login(self.admin)
+        self.partido.estado="finalizado"
+        self.partido.jugador_destacado=self.jugador
+        self.partido.save()
+        self.client.post(reverse("asignar_jugador_destacado",args=[self.partido.pk]),{"jugador_destacado":""})
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.jugador_destacado_id,self.jugador.pk)

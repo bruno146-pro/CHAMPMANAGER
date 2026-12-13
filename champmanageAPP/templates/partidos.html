@@ -728,7 +728,7 @@
                                                 <i class="fa-solid fa-chevron-down"></i> Ver partido
                                             {% endif %}
                                         </button>
-                                            {% if partido.estado == "finalizado" %}
+                                            {% if partido.estado == "finalizado" and partido.jugador_destacado %}
                                                 <a href="{% url 'descargar_acta_partido' partido.pk %}" class="action-btn btn-red">
                                                     <i class="fa-solid fa-file-pdf"></i> Descargar acta PDF
                                                 </a>
@@ -1324,7 +1324,13 @@
 
                                                     {% elif partido.estado == "descanso" %}
 
-                                                        {% if partido.periodo == "primer_tiempo" %}
+                                                        {% if partido.periodo == "penales" and partido.equipo_clasificado_id %}
+                                                            <p class="mb-3 font-bold text-green-700">Ganador por penales: {{ partido.equipo_clasificado.nombre }}. Selecciona el MVP para cerrar el encuentro.</p>
+                                                            <form method="post" action="{% url 'gestionar_evento_partido' partido.pk %}">
+                                                                {% csrf_token %}<input type="hidden" name="accion" value="partido_finalizado">
+                                                                <button class="action-btn btn-red w-full" {% if not partido.jugador_destacado %}disabled title="Selecciona el MVP primero"{% endif %}>Finalizar partido</button>
+                                                            </form>
+                                                        {% elif partido.periodo == "primer_tiempo" %}
 
                                                             <div class="mb-4 rounded-lg bg-yellow-50 border border-yellow-100 p-3">
                                                                 <p class="text-sm font-bold text-yellow-800">
@@ -1379,7 +1385,7 @@
                                                                 {% csrf_token %}
                                                                 <input type="hidden" name="accion" value="partido_finalizado">
 
-                                                                <button type="submit" class="action-btn btn-red w-full">
+                                                                <button type="submit" {% if not partido.jugador_destacado %}disabled title="Selecciona el MVP primero"{% endif %} class="action-btn btn-red w-full">
                                                                     <i class="fa-solid fa-flag-checkered"></i>
                                                                     Finalizar partido
                                                                 </button>
@@ -1442,7 +1448,7 @@
             {% csrf_token %}
             <input type="hidden" name="accion" value="partido_finalizado">
 
-            <button type="submit" class="action-btn btn-red w-full">
+            <button type="submit" {% if not partido.jugador_destacado %}disabled title="Selecciona el MVP primero"{% endif %} class="action-btn btn-red w-full">
                 <i class="fa-solid fa-flag-checkered"></i>
                 Finalizar partido
             </button>
@@ -1644,7 +1650,7 @@
                                                     </div>
                                                 {% endif %}
 
-                                                {% if user.is_staff and partido.estado == "finalizado" %}
+                                                {% if user.is_staff and partido.estado != "programado" %}
                                                     <form method="post"
                                                           action="{% url 'asignar_jugador_destacado' partido.id_partido %}"
                                                           class="space-y-3">
@@ -1652,8 +1658,8 @@
                                                         <input type="hidden" name="origen" value="partidos">
                                                         <div>
                                                             <label class="mb-1 block text-xs font-bold text-gray-600">Seleccionar jugador destacado</label>
-                                                            <select name="jugador_destacado" class="field">
-                                                                <option value="">Sin MVP seleccionado</option>
+                                                            <select name="jugador_destacado" class="field" required>
+                                                                <option value="">Selecciona el MVP</option>
                                                                 <optgroup label="{{ partido.equipo_local.nombre }}">
                                                                     {% for jugador in partido.equipo_local.jugador_set.all %}
                                                                         <option value="{{ jugador.pk }}" {% if partido.jugador_destacado_id == jugador.pk %}selected{% endif %}>{{ jugador.nombre }} {{ jugador.apellido }}</option>
@@ -1672,7 +1678,7 @@
                                                     </form>
                                                 {% elif user.is_staff %}
                                                     <p class="rounded-lg bg-blue-50 px-3 py-3 text-xs text-blue-700">
-                                                        La selección del MVP estará disponible cuando el partido finalice.
+                                                        La selección del MVP estará disponible cuando comience el partido.
                                                     </p>
                                                 {% endif %}
                                             </div>

@@ -2898,48 +2898,9 @@ def gestionar_evento_partido(request, pk):
                 if ganador_id is not None:
 
                     partido.equipo_clasificado_id = ganador_id
-                    partido.estado = "finalizado"
-
-                    ganador = (
-                        partido.equipo_local
-                        if ganador_id == partido.equipo_local_id
-                        else partido.equipo_visitante
-                    )
-
-                    mensaje_notificacion += (
-                        f". ¡{ganador.nombre} gana la tanda de penales!"
-                    )
-
-                    EventoPartido.objects.create(
-                        partido=partido,
-                        tipo="partido_finalizado",
-                        descripcion=mensaje_notificacion
-                    )
-
-                    # Actualizar campeón si corresponde a la final de Copa.
-                    campeonato = (
-                        Campeonato.objects
-                        .select_for_update()
-                        .filter(pk=partido.id_campeonato_id)
-                        .first()
-                    )
-
-                    if (
-                        campeonato
-                        and campeonato.tipo == "copa"
-                        and partido.ronda == "final"
-                    ):
-                        campeonato.campeon_id = ganador_id
-                        campeonato.estado = "finalizado"
-
-                        campeonato.save(
-                            update_fields=["campeon", "estado"]
-                        )
-
-                        mensaje_notificacion += (
-                            f" ¡{ganador.nombre} es el campeón "
-                            f"de {campeonato.nombre}!"
-                        )
+                    partido.estado = "descanso"
+                    ganador = partido.equipo_local if ganador_id == partido.equipo_local_id else partido.equipo_visitante
+                    mensaje_notificacion += f". ¡{ganador.nombre} gana la tanda de penales! Selecciona el MVP y finaliza el partido."
 
                 partido.save(
                     update_fields=[
@@ -2961,17 +2922,12 @@ def gestionar_evento_partido(request, pk):
 
             elif accion == "partido_finalizado":
 
-                if (
-                    partido.estado != "descanso"
-                    or partido.periodo not in [
-                        "segundo_tiempo",
-                        "alargue_segundo_tiempo"
-                    ]
-                ):
-                    messages.error(
-                        request,
-                        "No corresponde finalizar el partido en este momento."
-                    )
+                penales_resueltos = partido.periodo == "penales" and partido.equipo_clasificado_id in (partido.equipo_local_id, partido.equipo_visitante_id)
+                if partido.estado != "descanso" or (partido.periodo not in ("segundo_tiempo", "alargue_segundo_tiempo") and not penales_resueltos):
+                    messages.error(request, "No corresponde finalizar el partido en este momento.")
+                    return redirect("partidos")
+                if not Jugador.objects.filter(pk=partido.jugador_destacado_id, id_equipo_id__in=[partido.equipo_local_id, partido.equipo_visitante_id]).exists():
+                    messages.error(request, "Debes seleccionar el MVP antes de finalizar el partido.")
                     return redirect("partidos")
 
                 # Evitar finalizar una eliminatoria de Copa empatada
@@ -3417,25 +3373,12 @@ def asignar_jugador_destacado(request, pk):
 
     destino = "partidos" if request.POST.get("origen") == "partidos" else "estadisticas"
 
-    if partido.estado != "finalizado":
-        messages.error(
-            request,
-            "El MVP solamente se puede seleccionar cuando el partido ha finalizado."
-        )
+    if partido.estado not in ("en_juego", "descanso", "finalizado"):
+        messages.error(request, "El MVP se puede seleccionar después de iniciar el partido.")
         return redirect(destino)
-
     jugador_id = request.POST.get("jugador_destacado", "").strip()
-
-    # Permite quitar el MVP seleccionado.
-    if not jugador_id:
-        partido.jugador_destacado = None
-        partido.save(update_fields=["jugador_destacado"])
-
-        _registrar_historial(request, 'Jugador', 'Asignar jugador destacado', 'Se quitó el jugador destacado del partido.', partido)
-        messages.success(
-            request,
-            "Se quitó el jugador destacado del partido."
-        )
+    if not jugador_id.isdecimal() or len(jugador_id) > 10:
+        messages.error(request, "Debes seleccionar un jugador destacado válido.")
         return redirect(destino)
 
     # El jugador debe pertenecer a uno de los dos equipos del encuentro.
@@ -4525,7 +4468,7 @@ def descargar_acta_partido(request, pk):
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, Image as PDFImage
 
-    partidos = Partido.objects.filter(estado="finalizado").select_related(
+    partidos = Partido.objects.filter(estado="finalizado", jugador_destacado__isnull=False).select_related(
         "id_campeonato", "equipo_local", "equipo_visitante", "arbitro",
         "cancha", "jugador_destacado", "equipo_clasificado")
     if not request.user.is_staff:
