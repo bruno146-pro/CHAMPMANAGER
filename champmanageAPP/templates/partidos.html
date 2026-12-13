@@ -974,9 +974,6 @@
                                                                         {% for jugador in partido.jugadores_local_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
-                                                                                {% if jugador.numero_camiseta %}
-                                                                                    · N° {{ jugador.numero_camiseta }}
-                                                                                {% endif %}
                                                                             </option>
                                                                         {% endfor %}
                                                                     </select>
@@ -994,9 +991,6 @@
                                                                         {% for jugador in partido.jugadores_local_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
-                                                                                {% if jugador.numero_camiseta %}
-                                                                                    · N° {{ jugador.numero_camiseta }}
-                                                                                {% endif %}
                                                                             </option>
                                                                         {% endfor %}
                                                                     </select>
@@ -1054,9 +1048,6 @@
                                                                         {% for jugador in partido.jugadores_visitante_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
-                                                                                {% if jugador.numero_camiseta %}
-                                                                                    · N° {{ jugador.numero_camiseta }}
-                                                                                {% endif %}
                                                                             </option>
                                                                         {% endfor %}
                                                                     </select>
@@ -1074,9 +1065,6 @@
                                                                         {% for jugador in partido.jugadores_visitante_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
-                                                                                {% if jugador.numero_camiseta %}
-                                                                                    · N° {{ jugador.numero_camiseta }}
-                                                                                {% endif %}
                                                                             </option>
                                                                         {% endfor %}
                                                                     </select>
@@ -1131,9 +1119,6 @@
                                                                             {% for jugador in partido.jugadores_local_habilitados %}
                                                                                 <option value="{{ jugador.pk }}">
                                                                                     {{ jugador.nombre }} {{ jugador.apellido }}
-                                                                                    {% if jugador.numero_camiseta %}
-                                                                                        · N° {{ jugador.numero_camiseta }}
-                                                                                    {% endif %}
                                                                                 </option>
                                                                             {% endfor %}
                                                                         </optgroup>
@@ -1142,9 +1127,6 @@
                                                                             {% for jugador in partido.jugadores_visitante_habilitados %}
                                                                                 <option value="{{ jugador.pk }}">
                                                                                     {{ jugador.nombre }} {{ jugador.apellido }}
-                                                                                    {% if jugador.numero_camiseta %}
-                                                                                        · N° {{ jugador.numero_camiseta }}
-                                                                                    {% endif %}
                                                                                 </option>
                                                                             {% endfor %}
                                                                         </optgroup>
@@ -1287,9 +1269,6 @@
                                                                             {% for jugador in partido.jugadores_penal_habilitados %}
                                                                                 <option value="{{ jugador.pk }}">
                                                                                     {{ jugador.nombre }} {{ jugador.apellido }}
-                                                                                    {% if jugador.numero_camiseta %}
-                                                                                        · N° {{ jugador.numero_camiseta }}
-                                                                                    {% endif %}
                                                                                 </option>
                                                                             {% endfor %}
                                                                         </select>

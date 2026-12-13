@@ -449,29 +449,29 @@
                                 {% endif %}
                             </div>
 
-                            <!-- NÚMERO DE CAMISETA -->
+                            <!-- RUT -->
                             <div>
-                                <label for="numero_camiseta" class="field-label">
-                                    Número de camiseta
+                                <label for="rut" class="field-label">
+                                    RUT
                                 </label>
 
                                 <input
-                                    type="number"
-                                    id="numero_camiseta"
-                                    name="numero_camiseta"
-                                    min="0"
-                                    value="{{ form.numero_camiseta.value|default_if_none:'' }}"
+                                    type="text"
+                                    id="rut"
+                                    name="rut"
+                                    required maxlength="20"
+                                    value="{{ form.rut.value|default_if_none:'' }}"
                                     class="field"
-                                    placeholder="Ej. 10"
+                                    placeholder="Ej. 12.345.678-5"
                                 >
 
                                 <p class="text-xs text-gray-400 mt-2">
-                                    Número de camiseta del jugador.
+                                    Ingresa un RUT chileno válido.
                                 </p>
 
-                                {% if form.numero_camiseta.errors %}
+                                {% if form.rut.errors %}
                                     <p class="text-sm text-red-600 mt-2">
-                                        {{ form.numero_camiseta.errors }}
+                                        {{ form.rut.errors }}
                                     </p>
                                 {% endif %}
                             </div>
@@ -535,7 +535,7 @@
                                     Revisa los cambios
                                 </p>
                                 <p class="text-xs text-amber-800 leading-5 mt-1">
-                                    Comprueba que el nombre, apellido, número de camiseta y equipo sean correctos antes de guardar.
+                                    Comprueba que el nombre, apellido, RUT y equipo sean correctos antes de guardar.
                                 </p>
                             </div>
                         </div>

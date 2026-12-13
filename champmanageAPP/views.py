@@ -1607,6 +1607,24 @@ def lista_jugadores(request):
     )
 
 
+class JugadorRutForm(forms.ModelForm):
+    rut = forms.CharField(max_length=20, required=True)
+
+    class Meta:
+        model = Jugador
+        fields = ["nombre", "apellido", "rut", "id_equipo"]
+
+    def clean_rut(self):
+        return normalizar_rut(self.cleaned_data["rut"])
+
+    def clean(self):
+        datos = super().clean()
+        rut, equipo = datos.get("rut"), datos.get("id_equipo")
+        if rut and equipo and Jugador.objects.filter(rut=rut, id_equipo=equipo).exclude(pk=self.instance.pk).exists():
+            self.add_error("rut", "Este RUT ya está registrado en el equipo.")
+        return datos
+
+
 @login_required(login_url="login")
 def crear_jugador(request):
     """Permite registrar jugadores en los equipos propios del delegado."""
@@ -1618,17 +1636,9 @@ def crear_jugador(request):
             usuario_delegado=request.user
         )
 
-    Formulario = modelform_factory(
-        Jugador,
-        fields=[
-            "nombre",
-            "apellido",
-            "numero_camiseta",
-            "id_equipo",
-        ]
-    )
+    Formulario = JugadorRutForm
 
-    formulario = Formulario(request.POST or None)
+    formulario = Formulario(request.POST if request.method == "POST" else None)
 
     formulario.fields["id_equipo"].queryset = equipos.order_by("nombre")
 
@@ -1682,18 +1692,10 @@ def editar_jugador(request, pk):
             usuario_delegado=request.user
         )
 
-    Formulario = modelform_factory(
-        Jugador,
-        fields=[
-            "nombre",
-            "apellido",
-            "numero_camiseta",
-            "id_equipo",
-        ]
-    )
+    Formulario = JugadorRutForm
 
     formulario = Formulario(
-        request.POST or None,
+        request.POST if request.method == "POST" else None,
         instance=jugador
     )
 

@@ -163,6 +163,7 @@ class Jugador(models.Model):
     nombre = models.CharField(max_length=80)
     apellido = models.CharField(max_length=80)
     numero_camiseta = models.IntegerField(null=True, blank=True)
+    rut = models.CharField(max_length=10, null=True, blank=True)
 
     id_equipo = models.ForeignKey(
         Equipo,
@@ -172,6 +173,7 @@ class Jugador(models.Model):
 
     class Meta:
         db_table = "jugador"
+        constraints = [models.UniqueConstraint(fields=["id_equipo", "rut"], name="uq_jugador_equipo_rut")]
 
     def __str__(self):
         return f"{self.nombre} {self.apellido}"

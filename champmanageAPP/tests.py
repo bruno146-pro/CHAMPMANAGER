@@ -751,3 +751,47 @@ class PruebasChampmanager(TestCase):
         self.client.post(reverse("editar_escudo", args=[self.local.pk]), {"escudo":self.imagen_prueba()})
         self.client.post(reverse("editar_equipo", args=[self.local.pk]), {"nombre":"Equipo local", "quitar_escudo":"on"})
         self.assertFalse(EscudoEquipo.objects.filter(equipo=self.local).exists())
+
+
+    def test_75_crear_jugador_rut(self):
+        self.client.force_login(self.delegado)
+        r = self.client.post(reverse("crear_jugador"), dict(nombre="Nuevo", apellido="Prueba", rut="12.345.678-5", id_equipo=self.local.pk))
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(Jugador.objects.filter(rut="12345678-5", id_equipo=self.local).exists())
+
+    def test_76_rut_invalido(self):
+        self.client.force_login(self.delegado)
+        r = self.client.post(reverse("crear_jugador"), dict(nombre="Nuevo", apellido="Prueba", rut="12345678-0", id_equipo=self.local.pk))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("rut", r.context["form"].errors)
+
+    def test_77_rut_duplicado(self):
+        self.jugador.rut = "12345678-5"
+        self.jugador.save()
+        self.client.force_login(self.delegado)
+        r = self.client.post(reverse("crear_jugador"), dict(nombre="Nuevo", apellido="Prueba", rut="12.345.678-5", id_equipo=self.local.pk))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("rut", r.context["form"].errors)
+
+    def test_78_editar_jugador_existente(self):
+        self.client.force_login(self.delegado)
+        r = self.client.post(reverse("editar_jugador", args=[self.jugador.pk]), dict(nombre=self.jugador.nombre, apellido=self.jugador.apellido, rut="12345678-5", id_equipo=self.local.pk))
+        self.assertEqual(r.status_code, 302)
+        self.jugador.refresh_from_db()
+        self.assertEqual(self.jugador.rut, "12345678-5")
+        self.assertEqual(self.jugador.numero_camiseta, 10)
+
+    def test_79_rut_privado(self):
+        self.jugador.rut = "12345678-5"
+        self.jugador.save()
+        self.assertEqual(self.client.get(reverse("jugadores")).status_code, 302)
+        self.assertNotContains(self.client.get(reverse("partidos_publicos")), "12345678-5")
+        self.client.force_login(self.otro_delegado)
+        self.assertNotContains(self.client.get(reverse("jugadores")), "12345678-5")
+        self.assertEqual(self.client.get(reverse("editar_jugador", args=[self.jugador.pk])).status_code, 404)
+
+    def test_80_rut_obligatorio(self):
+        self.client.force_login(self.delegado)
+        r = self.client.post(reverse("crear_jugador"), dict(nombre="Nuevo", apellido="Prueba", id_equipo=self.local.pk))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("rut", r.context["form"].errors)
