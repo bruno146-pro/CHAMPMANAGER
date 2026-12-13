@@ -592,7 +592,7 @@
   a.append(nodo('p',p.campeonato+' · '+p.estado,'text-red-400 font-bold text-sm'),nodo('p',p.fecha+' · '+p.hora+(p.cancha?' · '+p.cancha:''),'text-gray-400 text-xs mt-2'));
   const m=nodo('div','','grid grid-cols-[1fr_auto_1fr] gap-2 items-center text-center my-5');
   m.append(escudo(p.local,p.escudo_local),nodo('strong',filtro==='proximos'?'vs':p.resultado_local+' - '+p.resultado_visitante,'text-2xl sm:text-4xl whitespace-nowrap'),escudo(p.visitante,p.escudo_visitante));a.append(m);
-  if(filtro==='en_vivo')a.append(nodo('p',p.periodo,'text-center text-gray-300 text-sm'));
+  if(filtro==='en_vivo'){a.append(nodo('p',p.periodo,'text-center text-gray-300 text-sm'));const reloj=nodo('p','','text-center text-green-400 font-bold text-xl tabular-nums');reloj.dataset.cmReloj=p.id;a.append(reloj);}
   if(p.penales_local!==null&&p.penales_visitante!==null)a.append(nodo('p','Penales: '+p.penales_local+' - '+p.penales_visitante,'text-center text-yellow-300 font-bold'));
   if(filtro!=='proximos'){
    a.append(nodo('h3','Goles y asistencias','font-bold text-xl mt-5 border-t border-neutral-700 pt-3'));
@@ -1246,5 +1246,23 @@ select.addEventListener('change',()=>{data=null;out.replaceChildren();cargar();}
     });
 </script>
 
+<script>
+(() => {
+ let datos={}, desfase=0, ocupado=false;
+ const elementos=()=>Array.from(document.querySelectorAll('[data-cm-reloj]'));
+ const fmt=n=>String(n).padStart(2,'0');
+ function pintar(){for(const e of elementos()){
+ const r=datos[e.dataset.cmReloj]; if(!r)continue;
+ let s=r.segundos+(r.inicio?Math.max(0,Math.floor((Date.now()+desfase-Date.parse(r.inicio))/1000)):0);
+ let total=r.base+s;
+ let texto=r.estado==='programado'?'':r.periodo==='penales'?'Penales':!r.limite?'Tiempo no disponible':fmt(Math.floor(total/60))+':'+fmt(total%60);
+ if(r.limite&&s>r.limite&&r.periodo!=='penales')texto=Math.floor((r.base+r.limite)/60)+'+'+fmt(Math.floor((s-r.limite)/60))+':'+fmt((s-r.limite)%60);
+ e.textContent=texto; if(texto&&r.estado==='descanso'&&r.periodo!=='penales')e.textContent+=' · Descanso';
+ const fila=e.closest('tr.match-row'); if(fila&&r.estado==='en_juego'&&r.periodo!=='penales'&&r.limite){const detalle=document.querySelector('[data-cm-minutos="'+e.dataset.cmReloj+'"]'); if(detalle)detalle.querySelectorAll('input[name="minuto"]').forEach(i=>{i.placeholder='Sugerido: '+Math.ceil(total/60);});}
+ }}
+ async function sync(){if(ocupado)return;const ids=[...new Set(elementos().map(e=>e.dataset.cmReloj))];if(!ids.length)return;ocupado=true;try{const inicio=Date.now();const r=await fetch('{% url "relojes_partidos" %}?ids='+ids.join(','),{cache:'no-store'});if(!r.ok)return;const d=await r.json();desfase=Date.parse(d.ahora)-(inicio+Date.now())/2;datos=d.relojes;pintar();}catch(e){}finally{ocupado=false;}}
+ window.cmActualizarReloj=sync;sync();setInterval(sync,5000);setInterval(pintar,250);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync();});
+})();
+</script>
 </body>
 </html>

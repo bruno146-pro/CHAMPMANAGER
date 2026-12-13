@@ -982,6 +982,8 @@ def crear_campeonato(request):
             "estado",
             "tipo",
             "cantidad_equipos",
+            "minutos_tiempo",
+            "minutos_alargue",
         ],
         "crear_campeonatos.html",
         contexto,
@@ -1277,6 +1279,8 @@ def editar_campeonato(request, pk):
             "estado",
             "tipo",
             "cantidad_equipos",
+            "minutos_tiempo",
+            "minutos_alargue",
         ]
     )
 
@@ -2220,6 +2224,8 @@ def gestionar_evento_partido(request, pk):
                     "minuto", ""
                 ).strip()
 
+                if not minuto_texto and partido.reloj_limite:
+                    minuto_texto = str(partido.reloj_minuto())
                 if minuto_texto:
                     try:
                         minuto = int(minuto_texto)
@@ -2230,10 +2236,10 @@ def gestionar_evento_partido(request, pk):
                         )
                         return redirect("partidos")
 
-                    if not 0 <= minuto <= 150:
+                    if not 0 <= minuto <= 32767:
                         messages.error(
                             request,
-                            "El minuto debe estar entre 0 y 150."
+                            "El minuto debe estar entre 0 y 32767."
                         )
                         return redirect("partidos")
 
@@ -2364,6 +2370,8 @@ def gestionar_evento_partido(request, pk):
                     "minuto", ""
                 ).strip()
 
+                if not minuto_texto and partido.reloj_limite:
+                    minuto_texto = str(partido.reloj_minuto())
                 if minuto_texto:
                     try:
                         minuto = int(minuto_texto)
@@ -2374,10 +2382,10 @@ def gestionar_evento_partido(request, pk):
                         )
                         return redirect("partidos")
 
-                    if not 0 <= minuto <= 150:
+                    if not 0 <= minuto <= 32767:
                         messages.error(
                             request,
-                            "El minuto debe estar entre 0 y 150."
+                            "El minuto debe estar entre 0 y 32767."
                         )
                         return redirect("partidos")
 
@@ -3132,6 +3140,28 @@ def gestionar_evento_partido(request, pk):
             # =========================================
 
             
+            # Persistir el reloj únicamente en transiciones válidas.
+            inicios = {"iniciar", "iniciar_segundo_tiempo", "iniciar_alargue_primer_tiempo", "iniciar_alargue_segundo_tiempo"}
+            finales = {"fin_primer_tiempo", "fin_segundo_tiempo", "fin_alargue_primer_tiempo", "fin_alargue_segundo_tiempo", "iniciar_penales", "partido_finalizado"}
+            if accion in inicios:
+                if accion == "iniciar":
+                    partido.reloj_tiempo = partido.id_campeonato.minutos_tiempo
+                    partido.reloj_alargue = partido.id_campeonato.minutos_alargue
+                t, a = partido.reloj_tiempo * 60, partido.reloj_alargue * 60
+                partido.reloj_base, partido.reloj_limite = {
+                    "iniciar": (0, t), "iniciar_segundo_tiempo": (t, t),
+                    "iniciar_alargue_primer_tiempo": (2*t, a),
+                    "iniciar_alargue_segundo_tiempo": (2*t+a, a),
+                }[accion]
+                partido.reloj_segundos = 0
+                partido.reloj_inicio = timezone.now()
+                partido.save(update_fields=["reloj_tiempo", "reloj_alargue", "reloj_base", "reloj_limite", "reloj_segundos", "reloj_inicio"])
+            elif accion in finales or partido.estado == "finalizado":
+                if partido.reloj_inicio:
+                    partido.reloj_segundos += max(0, int((timezone.now() - partido.reloj_inicio).total_seconds()))
+                    partido.reloj_inicio = None
+                    partido.save(update_fields=["reloj_segundos", "reloj_inicio"])
+
             if partido.estado == "finalizado":
                 _avanzar_copa(partido)
 
@@ -3150,6 +3180,7 @@ def gestionar_evento_partido(request, pk):
                     "equipo_clasificado": partido.equipo_clasificado_id,
                     "estado": partido.estado,
                     "periodo": partido.periodo,
+                    "reloj": partido.reloj_datos(),
                     "minuto": minuto,
                     "jugador": jugador_nombre,
                     "asistente": asistente_nombre,
@@ -4361,7 +4392,7 @@ def partidos_publicos(request):
             "escudo_local": reverse("ver_escudo", args=[partido.equipo_local_id]), "escudo_visitante": reverse("ver_escudo", args=[partido.equipo_visitante_id]),
             "fecha": partido.fecha.strftime("%d/%m/%Y"), "hora": partido.hora.strftime("%H:%M") if partido.hora else "Por definir",
             "cancha": partido.cancha.nombre if partido.cancha else "", "estado": partido.get_estado_display(),
-            "periodo": partido.get_periodo_display(), "resultado_local": partido.resultado_local, "resultado_visitante": partido.resultado_visitante,
+            "reloj": partido.reloj_datos(), "periodo": partido.get_periodo_display(), "resultado_local": partido.resultado_local, "resultado_visitante": partido.resultado_visitante,
             "penales_local": partido.penales_local, "penales_visitante": partido.penales_visitante,
             "mvp": str(partido.jugador_destacado) if partido.jugador_destacado else None,
             "goles": [{"descripcion": e.descripcion, "minuto": e.minuto} for e in partido.eventos.all()],
@@ -4604,3 +4635,12 @@ def configurar_partido(request, pk):
         _registrar_historial(request, "Partido", "Editar", "Programación actualizada: fecha, hora, árbitro y cancha.", partido)
     messages.success(request, "Programación guardada correctamente.")
     return redirect("partidos")
+
+
+@never_cache
+@require_GET
+def relojes_partidos(request):
+    ids = request.GET.get("ids", "").split(",")[:100]
+    ids = [int(i) for i in ids if i.isdecimal() and len(i) <= 10]
+    qs = Partido.objects.filter(pk__in=ids)
+    return JsonResponse({"ahora": timezone.now().isoformat(), "relojes": {str(p.pk): p.reloj_datos() for p in qs}})

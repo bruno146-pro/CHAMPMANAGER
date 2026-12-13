@@ -1,5 +1,7 @@
 
 from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
+from django.utils import timezone
 from django.contrib.auth.models import User
 
 
@@ -26,6 +28,9 @@ class Campeonato(models.Model):
         choices=TIPOS_CAMPEONATO,
         default="liga"
     )
+
+    minutos_tiempo = models.PositiveSmallIntegerField(default=45, validators=[MinValueValidator(1), MaxValueValidator(90)])
+    minutos_alargue = models.PositiveSmallIntegerField(default=15, validators=[MinValueValidator(1), MaxValueValidator(45)])
 
     cantidad_equipos = models.PositiveIntegerField(default=8)
 
@@ -245,6 +250,24 @@ class Partido(models.Model):
         ("local", "Equipo local"),
         ("visitante", "Equipo visitante"),
     ]
+
+    reloj_inicio = models.DateTimeField(null=True, blank=True)
+    reloj_segundos = models.PositiveIntegerField(default=0)
+    reloj_base = models.PositiveIntegerField(default=0)
+    reloj_limite = models.PositiveIntegerField(default=0)
+    reloj_tiempo = models.PositiveSmallIntegerField(default=45)
+    reloj_alargue = models.PositiveSmallIntegerField(default=15)
+
+    def reloj_datos(self):
+        return {"inicio": self.reloj_inicio.isoformat() if self.reloj_inicio else None,
+                "segundos": self.reloj_segundos, "base": self.reloj_base,
+                "limite": self.reloj_limite, "estado": self.estado, "periodo": self.periodo}
+
+    def reloj_minuto(self):
+        segundos = self.reloj_segundos
+        if self.reloj_inicio:
+            segundos += max(0, int((timezone.now() - self.reloj_inicio).total_seconds()))
+        return min(32767, (self.reloj_base + segundos + 59) // 60)
 
     id_partido = models.AutoField(primary_key=True)
 

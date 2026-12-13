@@ -674,7 +674,7 @@
                                             <span class="text-gray-400">:</span>
                                             <span data-goles-visitante>{{ partido.resultado_visitante|default_if_none:"0" }}</span>
                                         </span>
-                                        <div class="mt-2 text-xs font-bold text-amber-800" data-penales-partido="{{ partido.pk }}" {% if partido.periodo != 'penales' %}hidden{% endif %}>
+                                        <span data-cm-reloj="{{ partido.pk }}" class="block text-center text-green-600 font-bold tabular-nums text-sm mt-1"></span><div class="mt-2 text-xs font-bold text-amber-800" data-penales-partido="{{ partido.pk }}" {% if partido.periodo != 'penales' %}hidden{% endif %}>
                                             Penales: <span data-penales-local>{{ partido.penales_local|default_if_none:"0" }}</span> – <span data-penales-visitante>{{ partido.penales_visitante|default_if_none:"0" }}</span>
                                             <p data-ganador-penales {% if not partido.equipo_clasificado %}hidden{% endif %}>Ganador: <span>{{ partido.equipo_clasificado.nombre }}</span></p>
                                         </div>
@@ -768,7 +768,7 @@
 
                                 <!-- DETALLE DEL PARTIDO -->
                                 <tr id="detalle-{{ partido.id_partido }}"
-                                    class="detalle-partido"
+                                    class="detalle-partido" data-cm-minutos="{{ partido.pk }}"
                                     data-detalle-partido="{{ partido.id_partido }}"
                                     {% if partido.estado == "en_juego" or partido.estado == "descanso" %}
                                         data-abierto="true"
@@ -1021,7 +1021,7 @@
                                                                     <input type="number"
                                                                            name="minuto"
                                                                            min="0"
-                                                                           max="150"
+                                                                           max="32767"
                                                                            class="field"
                                                                            placeholder="Ej: 25">
                                                                 </div>
@@ -1101,7 +1101,7 @@
                                                                     <input type="number"
                                                                            name="minuto"
                                                                            min="0"
-                                                                           max="150"
+                                                                           max="32767"
                                                                            class="field"
                                                                            placeholder="Ej: 40">
                                                                 </div>
@@ -1166,7 +1166,7 @@
                                                                     <input type="number"
                                                                            name="minuto"
                                                                            min="0"
-                                                                           max="150"
+                                                                           max="32767"
                                                                            class="field"
                                                                            placeholder="Ej: 55">
                                                                 </div>
@@ -2400,6 +2400,7 @@ function procesarActualizacion(datos) {
     if (!datos || !datos.partido_id) return;
 
     if (window.cmSonido) window.cmSonido(datos);
+    if(window.cmActualizarReloj)window.cmActualizarReloj();
     const partidoId = datos.partido_id;
 
     actualizarMarcador(partidoId, datos);
@@ -2589,6 +2590,24 @@ function iniciarConexiones() {
  };
  b.addEventListener('click', async () => { enabled=!enabled; try { localStorage.setItem(key,enabled?'1':'0'); } catch (_) {} update(); if(enabled) { unlock(); if(ctx) { try { await ctx.resume(); window.cmSonido({tipo:'prueba'}); } catch (_) {} } } else if(master) master.gain.value=0; });
  document.addEventListener('pointerdown', unlock); document.addEventListener('keydown', unlock); update();
+})();
+</script>
+<script>
+(() => {
+ let datos={}, desfase=0, ocupado=false;
+ const elementos=()=>Array.from(document.querySelectorAll('[data-cm-reloj]'));
+ const fmt=n=>String(n).padStart(2,'0');
+ function pintar(){for(const e of elementos()){
+ const r=datos[e.dataset.cmReloj]; if(!r)continue;
+ let s=r.segundos+(r.inicio?Math.max(0,Math.floor((Date.now()+desfase-Date.parse(r.inicio))/1000)):0);
+ let total=r.base+s;
+ let texto=r.estado==='programado'?'':r.periodo==='penales'?'Penales':!r.limite?'Tiempo no disponible':fmt(Math.floor(total/60))+':'+fmt(total%60);
+ if(r.limite&&s>r.limite&&r.periodo!=='penales')texto=Math.floor((r.base+r.limite)/60)+'+'+fmt(Math.floor((s-r.limite)/60))+':'+fmt((s-r.limite)%60);
+ e.textContent=texto; if(texto&&r.estado==='descanso'&&r.periodo!=='penales')e.textContent+=' · Descanso';
+ const fila=e.closest('tr.match-row'); if(fila&&r.estado==='en_juego'&&r.periodo!=='penales'&&r.limite){const detalle=document.querySelector('[data-cm-minutos="'+e.dataset.cmReloj+'"]'); if(detalle)detalle.querySelectorAll('input[name="minuto"]').forEach(i=>{i.placeholder='Sugerido: '+Math.ceil(total/60);});}
+ }}
+ async function sync(){if(ocupado)return;const ids=[...new Set(elementos().map(e=>e.dataset.cmReloj))];if(!ids.length)return;ocupado=true;try{const inicio=Date.now();const r=await fetch('{% url "relojes_partidos" %}?ids='+ids.join(','),{cache:'no-store'});if(!r.ok)return;const d=await r.json();desfase=Date.parse(d.ahora)-(inicio+Date.now())/2;datos=d.relojes;pintar();}catch(e){}finally{ocupado=false;}}
+ window.cmActualizarReloj=sync;sync();setInterval(sync,5000);setInterval(pintar,250);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync();});
 })();
 </script>
 </body>
