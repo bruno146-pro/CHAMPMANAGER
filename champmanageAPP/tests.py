@@ -702,3 +702,52 @@ class PruebasChampmanager(TestCase):
         self.client.force_login(self.admin)
         self.client.post(reverse('configuracion'),dict(accion='eliminar',password='ClavePrueba123',confirmar='si'))
         self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+
+
+    def test_68_crear_equipo_con_identidad(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("crear_equipo"), {"nombre":"Nuevo FC", "color_camiseta":"#ff0000", "escudo":self.imagen_prueba()})
+        equipo = Equipo.objects.get(nombre="Nuevo FC")
+        self.assertEqual(equipo.color_camiseta, "#ff0000")
+        self.assertEqual(equipo.usuario_delegado, self.delegado)
+        self.assertTrue(EscudoEquipo.objects.filter(equipo=equipo).exists())
+
+    def test_69_color_invalido(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("crear_equipo"), {"nombre":"Invalido FC", "color_camiseta":"red"})
+        self.assertFalse(Equipo.objects.filter(nombre="Invalido FC").exists())
+
+    def test_70_escudo_invalido_no_crea_equipo(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("crear_equipo"), {"nombre":"Invalido FC", "escudo":SimpleUploadedFile("fake.png", b"fake")})
+        self.assertFalse(Equipo.objects.filter(nombre="Invalido FC").exists())
+
+    def test_71_editar_conserva_escudo(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("editar_escudo", args=[self.local.pk]), {"escudo":self.imagen_prueba()})
+        self.client.post(reverse("editar_equipo", args=[self.local.pk]), {"nombre":"Renombrado", "color_camiseta":"#123456"})
+        self.local.refresh_from_db()
+        self.assertEqual(self.local.color_camiseta, "#123456")
+        self.assertEqual(self.local.nombre, "Renombrado")
+        self.assertTrue(EscudoEquipo.objects.filter(equipo=self.local).exists())
+
+    def test_72_editar_equipo_ajeno(self):
+        self.client.force_login(self.otro_delegado)
+        self.client.post(reverse("editar_equipo", args=[self.local.pk]), {"nombre":"Intruso", "color_camiseta":"#123456"})
+        self.local.refresh_from_db()
+        self.assertEqual(self.local.nombre, "Equipo local")
+        self.assertEqual(self.local.color_camiseta, "")
+
+    def test_73_admin_edita_identidad(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("editar_equipo", args=[self.local.pk]), {"nombre":"Equipo local", "color_camiseta":"#ffffff", "escudo":self.imagen_prueba()})
+        self.local.refresh_from_db()
+        self.assertEqual(self.local.color_camiseta, "#ffffff")
+        self.assertEqual(self.local.usuario_delegado, self.delegado)
+        self.assertTrue(EscudoEquipo.objects.filter(equipo=self.local).exists())
+
+    def test_74_quitar_escudo(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("editar_escudo", args=[self.local.pk]), {"escudo":self.imagen_prueba()})
+        self.client.post(reverse("editar_equipo", args=[self.local.pk]), {"nombre":"Equipo local", "quitar_escudo":"on"})
+        self.assertFalse(EscudoEquipo.objects.filter(equipo=self.local).exists())

@@ -1,6 +1,6 @@
 
 from django.db import models
-from django.core.validators import MinValueValidator, MaxValueValidator
+from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from django.utils import timezone
 from django.contrib.auth.models import User
 
@@ -56,6 +56,7 @@ class Equipo(models.Model):
     id_equipo = models.AutoField(primary_key=True)
     nombre = models.CharField(max_length=100)
     delegado = models.CharField(max_length=100)
+    color_camiseta = models.CharField(max_length=7, blank=True, default="", validators=[RegexValidator(r"^#[0-9a-fA-F]{6}\Z", "Color hexadecimal inválido.")])
 
     usuario_delegado = models.ForeignKey(
         User,

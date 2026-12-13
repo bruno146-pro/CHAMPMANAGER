@@ -554,6 +554,7 @@
                                                 </p>
                                                 <p class="text-xs text-gray-400 mt-1">
                                                     ID: {{ equipo.id_equipo }}
+                                                {% if equipo.color_camiseta %}<span class="ml-2"><i class="fa-solid fa-shirt" style="color:{{ equipo.color_camiseta }}"></i> {{ equipo.color_camiseta }}</span>{% else %}<span class="ml-2">Sin color</span>{% endif %}
                                                 </p>
                                             </div>
                                         </div>

@@ -365,7 +365,7 @@
 
                 </div>
 
-                <form method="post"
+                <form method="post" enctype="multipart/form-data"
                       action="{% url 'crear_equipo' %}"
                       class="p-5 md:p-7 space-y-6">
 
@@ -400,6 +400,29 @@
 
                     </div>
 
+                    <div class="rounded-xl border border-gray-200 p-4 space-y-4">
+                        <h3 class="font-bold">Identidad del equipo</h3>
+                        {{ form.errors }}
+                        <div class="flex items-center gap-5 flex-wrap">
+                            <img id="cm-escudo" {% if editando %}src="{% url 'ver_escudo' equipo.pk %}"{% else %}hidden{% endif %} alt="Vista previa del escudo" class="w-20 h-20 object-contain rounded-lg border">
+                            <i id="cm-camiseta" class="fa-solid fa-shirt text-5xl" style="color:{{ form.color_camiseta.value|default:'#94a3b8' }}" aria-label="Vista previa de camiseta"></i>
+                        </div>
+                        <label for="cm-archivo" class="block font-semibold">Escudo (opcional)</label>
+                        <input id="cm-archivo" type="file" name="escudo" accept="image/png,image/jpeg,image/webp" class="input-field">
+                        <p class="text-xs text-gray-500">PNG, JPG o WebP, máximo 2 MB. Si hay errores, vuelve a seleccionar el archivo.</p>
+                        {% if editando %}<label class="block"><input type="checkbox" name="quitar_escudo"> Quitar escudo actual</label>{% endif %}
+                        <label for="cm-color" class="block font-semibold">Color de camiseta</label>
+                        <div class="flex items-center gap-3"><input id="cm-color" type="color" value="{{ form.color_camiseta.value|default:'#94a3b8' }}" class="w-16 h-12"><input id="cm-color-valor" name="color_camiseta" value="{{ form.color_camiseta.value|default:'' }}" maxlength="7" placeholder="Sin especificar" class="input-field" readonly><button type="button" id="cm-sin-color" class="btn-secondary">Sin color</button></div>
+                    </div>
+                    <script>
+                    (() => {
+                      const picker=document.getElementById('cm-color'), valor=document.getElementById('cm-color-valor'), shirt=document.getElementById('cm-camiseta'), file=document.getElementById('cm-archivo'), img=document.getElementById('cm-escudo');
+                      const original=img.getAttribute('src'); let url;
+                      picker.addEventListener('input',()=>{valor.value=picker.value;shirt.style.color=picker.value;});
+                      document.getElementById('cm-sin-color').addEventListener('click',()=>{valor.value='';picker.value='#94a3b8';shirt.style.color='#94a3b8';});
+                      file.addEventListener('change',()=>{if(url)URL.revokeObjectURL(url);const f=file.files[0];if(f && f.size<=2097152){url=URL.createObjectURL(f);img.src=url;img.hidden=false;}else{if(original){img.src=original;img.hidden=false;}else{img.removeAttribute('src');img.hidden=true;}}});
+                    })();
+                    </script>
                     <!-- INFORMACIÓN DEL DELEGADO -->
                     <div class="rounded-xl border border-gray-200 bg-gray-50 p-4">
 

@@ -1454,146 +1454,66 @@ def lista_equipos(request):
 
 
 
-@login_required(login_url="login")
-def crear_equipo(request):
-    """Permite registrar equipos sin asociarlos inicialmente a un campeonato."""
+class EquipoIdentidadForm(forms.ModelForm):
+    escudo = forms.FileField(required=False)
+    quitar_escudo = forms.BooleanField(required=False)
 
-    Formulario = modelform_factory(
-        Equipo,
-        fields=["nombre"]
-    )
+    class Meta:
+        model = Equipo
+        fields = ["nombre", "color_camiseta"]
 
-    formulario = Formulario(request.POST or None)
+    def clean_escudo(self):
+        archivo = self.cleaned_data.get("escudo")
+        return _procesar_escudo(archivo) if archivo else None
 
-    if request.method == "POST" and formulario.is_valid():
+    def clean(self):
+        datos = super().clean()
+        if datos.get("escudo") and datos.get("quitar_escudo"):
+            raise ValidationError("Selecciona subir o quitar el escudo, no ambos.")
+        return datos
+
+
+def _guardar_identidad_equipo(request, equipo=None):
+    editando = equipo is not None
+    form = EquipoIdentidadForm(request.POST if request.method == "POST" else None,
+                               request.FILES if request.method == "POST" else None, instance=equipo)
+    if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
-                equipo = formulario.save(commit=False)
-
-                # Asignar automáticamente el delegado
-                equipo.usuario_delegado = request.user
-
-                nombre_delegado = request.user.get_full_name().strip()
-
-                equipo.delegado = (
-                    nombre_delegado
-                    if nombre_delegado
-                    else request.user.get_username()
-                )
-
-                # El equipo se crea sin campeonato asociado
-                equipo.id_campeonato = None
-
-                equipo.save()
-
-            _registrar_historial(request, 'Equipo', 'Crear equipo', f'El equipo {equipo.nombre} fue creado correctamente.', equipo)
-            messages.success(
-                request,
-                f"El equipo {equipo.nombre} fue creado correctamente."
-            )
-
+                objeto = form.save(commit=False)
+                if not editando:
+                    objeto.usuario_delegado = request.user
+                    objeto.delegado = (request.user.get_full_name().strip() or request.user.username)[:100]
+                    objeto.save()
+                else:
+                    bloqueado = get_object_or_404(Equipo.objects.select_for_update(), pk=equipo.pk)
+                    if not request.user.is_staff and bloqueado.usuario_delegado_id != request.user.pk:
+                        return HttpResponse("No tienes permiso.", status=403)
+                    objeto.save(update_fields=["nombre", "color_camiseta"])
+                if form.cleaned_data.get("escudo"):
+                    EscudoEquipo.objects.update_or_create(equipo=objeto, defaults={"imagen": form.cleaned_data["escudo"]})
+                elif form.cleaned_data.get("quitar_escudo"):
+                    EscudoEquipo.objects.filter(equipo=objeto).delete()
+                _registrar_historial(request, "Equipo", "Editar equipo" if editando else "Crear equipo", objeto.nombre, objeto)
+            messages.success(request, "Equipo guardado correctamente.")
             return redirect("equipos")
-
         except IntegrityError:
-            messages.error(
-                request,
-                "No se pudo crear el equipo. Comprueba los datos."
-            )
-
-    contexto = {
-        "form": formulario,
-        "editando": False,
-        "campeonatos": Campeonato.objects.order_by("nombre"),
-    }
-
-    return render(request, "crear_equipos.html", contexto)
+            messages.error(request, "No se pudo guardar el equipo.")
+    return render(request, "editar_equipos.html" if editando else "crear_equipos.html", {"form": form, "equipo": equipo, "editando": editando, "campeonatos": Campeonato.objects.order_by("nombre")})
 
 
+@login_required(login_url="login")
+def crear_equipo(request):
+    return _guardar_identidad_equipo(request)
 
 
 @login_required(login_url="login")
 def editar_equipo(request, pk):
-    """Permite editar equipos al administrador o a su delegado."""
-
     equipo = get_object_or_404(Equipo, pk=pk)
-
-    # ADMINISTRADOR: puede modificar todos los datos
-    if request.user.is_staff:
-
-        contexto = {
-            "equipo": equipo,
-            "campeonatos": Campeonato.objects.order_by("nombre"),
-            "usuarios": User.objects.filter(
-                is_staff=False,
-                is_active=True
-            ).order_by("username"),
-        }
-
-        return _guardar_modelo(
-            request,
-            Equipo,
-            [
-                "nombre",
-                "delegado",
-                "usuario_delegado",
-                "id_campeonato",
-            ],
-            "editar_equipos.html",
-            contexto,
-            "equipos",
-            instancia=equipo,
-        )
-
-    # DELEGADO: solamente puede editar su propio equipo
-    if equipo.usuario_delegado != request.user:
-        messages.error(
-            request,
-            "No tienes permiso para editar este equipo."
-        )
+    if not request.user.is_staff and equipo.usuario_delegado_id != request.user.pk:
+        messages.error(request, "No tienes permiso para editar este equipo.")
         return redirect("equipos")
-
-    Formulario = modelform_factory(
-        Equipo,
-        fields=["nombre"]
-    )
-
-    formulario = Formulario(
-        request.POST or None,
-        instance=equipo
-    )
-
-    if request.method == "POST" and formulario.is_valid():
-
-        try:
-            formulario.save()
-
-            _registrar_historial(request, 'Equipo', 'Editar equipo', 'El equipo se actualizó correctamente.', equipo)
-            messages.success(
-                request,
-                "El equipo se actualizó correctamente."
-            )
-
-            return redirect("equipos")
-
-        except IntegrityError:
-            messages.error(
-                request,
-                "No se pudo actualizar el equipo."
-            )
-
-    contexto = {
-        "form": formulario,
-        "equipo": equipo,
-        "editando": True,
-        "campeonatos": Campeonato.objects.order_by("nombre"),
-    }
-
-    return render(
-        request,
-        "editar_equipos.html",
-        contexto
-    )
-
+    return _guardar_identidad_equipo(request, equipo)
 
 
 @login_required(login_url="login")
@@ -4604,6 +4524,24 @@ def ver_escudo(request, pk):
     respuesta["X-Content-Type-Options"] = "nosniff"
     return respuesta
 
+def _procesar_escudo(archivo):
+    from io import BytesIO
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    if not archivo or archivo.size > 2 * 1024 * 1024:
+        raise ValidationError("Selecciona una imagen de hasta 2 MB.")
+    try:
+        with Image.open(archivo) as im:
+            if im.format not in ("PNG", "JPEG", "WEBP") or im.width * im.height > 16000000:
+                raise ValueError("Formato o dimensiones no permitidos")
+            im = ImageOps.exif_transpose(im).convert("RGBA")
+            im.thumbnail((256, 256), Image.Resampling.LANCZOS)
+            buffer = BytesIO()
+            im.save(buffer, format="PNG")
+            return buffer.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError, UnidentifiedImageError):
+        raise ValidationError("Imagen inválida. Usa PNG, JPG o WebP.")
+
+
 @login_required(login_url="login")
 @require_POST
 def editar_escudo(request, pk):
@@ -4618,21 +4556,10 @@ def editar_escudo(request, pk):
             _registrar_historial(request, "Equipo", "Quitar escudo", equipo.nombre)
         messages.success(request, "Escudo eliminado.")
         return redirect("equipos")
-    archivo = request.FILES.get("escudo")
-    if not archivo or archivo.size > 2 * 1024 * 1024:
-        messages.error(request, "Selecciona una imagen de hasta 2 MB.")
-        return redirect("equipos")
     try:
-        with Image.open(archivo) as im:
-            if im.format not in ("PNG", "JPEG", "WEBP") or im.width * im.height > 16000000:
-                raise ValueError("Formato o dimensiones no permitidos")
-            im = ImageOps.exif_transpose(im).convert("RGBA")
-            im.thumbnail((256, 256), Image.Resampling.LANCZOS)
-            buffer = BytesIO()
-            im.save(buffer, format="PNG")
-            datos = buffer.getvalue()
-    except (OSError, ValueError, Image.DecompressionBombError, UnidentifiedImageError):
-        messages.error(request, "Imagen inválida. Usa PNG, JPG o WebP.")
+        datos = _procesar_escudo(request.FILES.get("escudo"))
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
         return redirect("equipos")
     with transaction.atomic():
         EscudoEquipo.objects.update_or_create(equipo=equipo, defaults={"imagen": datos})
