@@ -575,3 +575,11 @@ class HistorialActividad(models.Model):
 
     def __str__(self):
         return f"{self.nombre_usuario}: {self.accion}"
+
+
+class EscudoEquipo(models.Model):
+    equipo = models.OneToOneField(Equipo, on_delete=models.CASCADE, related_name="escudo_personalizado")
+    imagen = models.BinaryField(editable=False)
+
+    class Meta:
+        db_table = "escudo_equipo"

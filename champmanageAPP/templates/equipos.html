@@ -545,7 +545,7 @@
                                     <td data-label="Equipo" class="px-5 py-4">
                                         <div class="flex items-center gap-3">
                                             <div class="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center flex-shrink-0">
-                                                <i class="fa-solid fa-shield-halved"></i>
+                                                <img src="{% url 'ver_escudo' equipo.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">
                                             </div>
 
                                             <div>
@@ -594,7 +594,11 @@
                                         <td data-label="Acciones" class="px-5 py-4">
                                             <div class="flex flex-wrap items-center gap-2">
 
-                                                <a href="{% url 'editar_equipo' equipo.pk %}"
+                                                <details class="w-full"><summary class="btn-edit cursor-pointer">Cambiar escudo</summary>
+<form method="post" enctype="multipart/form-data" action="{% url 'editar_escudo' equipo.pk %}" class="space-y-2 mt-2">
+{% csrf_token %}<input type="file" name="escudo" accept="image/png,image/jpeg,image/webp" required class="block w-full text-xs"><button class="btn-edit" type="submit">Guardar escudo</button></form>
+<form method="post" action="{% url 'editar_escudo' equipo.pk %}" class="mt-2">{% csrf_token %}<button name="accion" value="quitar" class="btn-delete" type="submit">Quitar escudo</button></form></details>
+<a href="{% url 'editar_equipo' equipo.pk %}"
                                                    class="btn-edit">
                                                     <i class="fa-solid fa-pen-to-square"></i>
                                                     Editar

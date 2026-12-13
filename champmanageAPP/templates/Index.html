@@ -614,7 +614,7 @@
                                         </td>
 
                                         <td class="px-6 py-4 font-semibold">
-                                            {{ equipo.nombre }}
+                                            <img src="{% url 'ver_escudo' equipo.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ equipo.nombre }}
                                         </td>
 
                                         <td class="px-6 py-4 text-gray-600">
@@ -710,7 +710,7 @@
                                                         </div>
 
                                                         <span>
-                                                            {{ fila.equipo.nombre }}
+                                                            <img src="{% url 'ver_escudo' fila.equipo.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ fila.equipo.nombre }}
 
                                                             {% if fila.es_mio %}
                                                                 <span class="ml-1 text-xs font-bold text-red-600">
@@ -818,7 +818,7 @@
 
                                         <div class="text-right min-w-0">
                                             <p class="font-semibold text-gray-800 break-words">
-                                                {{ partido.equipo_local.nombre }}
+                                                <img src="{% url 'ver_escudo' partido.equipo_local.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ partido.equipo_local.nombre }}
                                             </p>
                                             <p class="text-xs text-gray-400 mt-1">Local</p>
                                         </div>
@@ -837,7 +837,7 @@
 
                                         <div class="min-w-0">
                                             <p class="font-semibold text-gray-800 break-words">
-                                                {{ partido.equipo_visitante.nombre }}
+                                                <img src="{% url 'ver_escudo' partido.equipo_visitante.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ partido.equipo_visitante.nombre }}
                                             </p>
                                             <p class="text-xs text-gray-400 mt-1">Visitante</p>
                                         </div>

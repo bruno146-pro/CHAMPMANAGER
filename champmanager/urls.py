@@ -4,6 +4,8 @@ from django.urls import path
 from champmanageAPP import views
 
 urlpatterns = [
+    path("equipos/<int:pk>/escudo/", views.ver_escudo, name="ver_escudo"),
+    path("equipos/<int:pk>/escudo/editar/", views.editar_escudo, name="editar_escudo"),
     path("historial/", views.historial_actividad, name="historial_actividad"),
     # AUTENTICACIÓN
     path("iniciar-sesion/", views.iniciar_sesion, name="login"),

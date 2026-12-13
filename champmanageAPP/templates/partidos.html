@@ -662,7 +662,7 @@
                                                 <i class="fa-solid fa-shield-halved"></i>
                                             </div>
                                             <span class="font-bold text-gray-900">
-                                                {{ partido.equipo_local.nombre|default:"Sin equipo" }}
+                                                <img src="{% url 'ver_escudo' partido.equipo_local.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ partido.equipo_local.nombre|default:"Sin equipo" }}
                                             </span>
                                         </div>
                                     </td>
@@ -686,7 +686,7 @@
                                                 <i class="fa-solid fa-shield-halved"></i>
                                             </div>
                                             <span class="font-bold text-gray-900">
-                                                {{ partido.equipo_visitante.nombre|default:"Sin equipo" }}
+                                                <img src="{% url 'ver_escudo' partido.equipo_visitante.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ partido.equipo_visitante.nombre|default:"Sin equipo" }}
                                             </span>
                                         </div>
                                     </td>

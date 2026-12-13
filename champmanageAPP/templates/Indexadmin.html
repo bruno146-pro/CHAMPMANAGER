@@ -652,7 +652,7 @@
                                 {% for equipo in equipos %}
                                     <tr class="table-row">
                                         <td class="px-6 py-4 text-gray-400">{{ forloop.counter }}</td>
-                                        <td class="px-6 py-4 font-semibold">{{ equipo.nombre }}</td>
+                                        <td class="px-6 py-4 font-semibold"><img src="{% url 'ver_escudo' equipo.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ equipo.nombre }}</td>
                                         <td class="px-6 py-4 text-gray-600">{{ equipo.delegado|default:"Sin delegado" }}</td>
                                         <td class="px-6 py-4 text-gray-600">{{ equipo.id_campeonato.nombre|default:"Sin campeonato" }}</td>
                                     </tr>
@@ -722,7 +722,7 @@
                                     <div class="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                                         <div class="text-right min-w-0">
                                             <p class="font-semibold text-gray-800 break-words">
-                                                {{ partido.equipo_local.nombre|default:"Equipo local" }}
+                                                <img src="{% url 'ver_escudo' partido.equipo_local.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ partido.equipo_local.nombre|default:"Equipo local" }}
                                             </p>
                                             <p class="text-xs text-gray-400 mt-1">Local</p>
                                         </div>
@@ -739,7 +739,7 @@
 
                                         <div class="min-w-0">
                                             <p class="font-semibold text-gray-800 break-words">
-                                                {{ partido.equipo_visitante.nombre|default:"Equipo visitante" }}
+                                                <img src="{% url 'ver_escudo' partido.equipo_visitante.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ partido.equipo_visitante.nombre|default:"Equipo visitante" }}
                                             </p>
                                             <p class="text-xs text-gray-400 mt-1">Visitante</p>
                                         </div>

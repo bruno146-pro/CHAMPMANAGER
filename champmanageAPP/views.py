@@ -4351,6 +4351,7 @@ def partidos_publicos(request):
         datos.append({
             "id": partido.pk, "campeonato": partido.id_campeonato.nombre,
             "local": partido.equipo_local.nombre, "visitante": partido.equipo_visitante.nombre,
+            "escudo_local": reverse("ver_escudo", args=[partido.equipo_local_id]), "escudo_visitante": reverse("ver_escudo", args=[partido.equipo_visitante_id]),
             "fecha": partido.fecha.strftime("%d/%m/%Y"), "hora": partido.hora.strftime("%H:%M") if partido.hora else "Por definir",
             "cancha": partido.cancha.nombre if partido.cancha else "", "estado": partido.get_estado_display(),
             "periodo": partido.get_periodo_display(), "resultado_local": partido.resultado_local, "resultado_visitante": partido.resultado_visitante,
@@ -4382,13 +4383,13 @@ def rankings_publicos(request):
     mvp = Partido.objects.filter(id_campeonato=c, estado='finalizado', jugador_destacado__isnull=False).values('jugador_destacado', 'jugador_destacado__nombre', 'jugador_destacado__apellido', 'jugador_destacado__id_equipo__nombre').annotate(total=Count('pk')).order_by('-total', 'jugador_destacado__apellido', 'jugador_destacado')
     respuesta.update(campeonato=c.pk, tipo=c.tipo, goleadores=ranking('goles'), asistidores=ranking('asistencias'), mvp=[{'jugador': f"{f['jugador_destacado__nombre']} {f['jugador_destacado__apellido']}", 'equipo': f['jugador_destacado__id_equipo__nombre'], 'total': f['total']} for f in mvp], posiciones=[], rondas=[], campeon=c.campeon.nombre if c.campeon else None)
     if c.tipo == 'liga':
-        respuesta['posiciones'] = [dict({k: f[k] for k in ('posicion','pj','pg','pe','pp','gf','gc','dg','pts')}, equipo=f['equipo'].nombre) for f in _obtener_tabla_posiciones(c, set())]
+        respuesta['posiciones'] = [dict({k: f[k] for k in ('posicion','pj','pg','pe','pp','gf','gc','dg','pts')}, equipo=f['equipo'].nombre, escudo=reverse('ver_escudo', args=[f['equipo'].pk])) for f in _obtener_tabla_posiciones(c, set())]
     elif c.fixture_generado:
         for ronda in _rondas_copa(c):
             encuentros = []
             for e in ronda['encuentros']:
                 p = e['partido']
-                encuentros.append({'numero': e['numero'], 'local': p.equipo_local.nombre if p else 'Por definir', 'visitante': p.equipo_visitante.nombre if p else 'Por definir', 'marcador': f'{p.resultado_local} - {p.resultado_visitante}' if p and p.estado != 'programado' else 'vs', 'penales': f'{p.penales_local} - {p.penales_visitante}' if p and p.penales_local is not None and p.penales_visitante is not None else None, 'clasificado': p.equipo_clasificado.nombre if p and p.equipo_clasificado else None})
+                encuentros.append({'numero': e['numero'], 'escudo_local': reverse('ver_escudo', args=[p.equipo_local_id]) if p else '', 'escudo_visitante': reverse('ver_escudo', args=[p.equipo_visitante_id]) if p else '', 'local': p.equipo_local.nombre if p else 'Por definir', 'visitante': p.equipo_visitante.nombre if p else 'Por definir', 'marcador': f'{p.resultado_local} - {p.resultado_visitante}' if p and p.estado != 'programado' else 'vs', 'penales': f'{p.penales_local} - {p.penales_visitante}' if p and p.penales_local is not None and p.penales_visitante is not None else None, 'clasificado': p.equipo_clasificado.nombre if p and p.equipo_clasificado else None})
             respuesta['rondas'].append({'nombre': ronda['nombre'], 'encuentros': encuentros})
     return JsonResponse(respuesta)
 
@@ -4403,7 +4404,7 @@ def descargar_acta_partido(request, pk):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, Image as PDFImage
 
     partidos = Partido.objects.filter(estado="finalizado").select_related(
         "id_campeonato", "equipo_local", "equipo_visitante", "arbitro",
@@ -4437,6 +4438,11 @@ def descargar_acta_partido(request, pk):
     story.extend([p("CHAMPMANAGER", "Title"), p("ACTA OFICIAL DEL PARTIDO", "Heading2"),
                   p(f"{partido.id_campeonato.nombre} | {partido.get_ronda_display() or 'Sin ronda'} | Partido #{pk}"),
                   p(f"{partido.equipo_local}  {partido.resultado_local} - {partido.resultado_visitante}  {partido.equipo_visitante}", "Heading1")])
+    escudos = []
+    for equipo in (partido.equipo_local, partido.equipo_visitante):
+        datos = EscudoEquipo.objects.filter(equipo=equipo).values_list("imagen", flat=True).first()
+        escudos.append(PDFImage(BytesIO(bytes(datos)), width=36, height=36, kind="proportional") if datos else p("Escudo no registrado"))
+    story.append(Table([escudos], colWidths=[250, 250]))
     if partido.penales_local is not None and partido.penales_visitante is not None:
         story.append(p(f"Tanda de penales: {partido.penales_local} - {partido.penales_visitante}"))
     ganador = partido.equipo_clasificado
@@ -4517,3 +4523,55 @@ def historial_actividad(request):
         "modulos_historial": HistorialActividad.objects.order_by("modulo").values_list("modulo", flat=True).distinct(),
         "acciones_historial": HistorialActividad.objects.order_by("accion").values_list("accion", flat=True).distinct(),
     })
+
+
+from .models import EscudoEquipo
+from django.http import HttpResponse
+from django.urls import reverse
+
+@require_GET
+def ver_escudo(request, pk):
+    imagen = EscudoEquipo.objects.filter(equipo_id=pk).values_list("imagen", flat=True).first()
+    if imagen:
+        respuesta = HttpResponse(bytes(imagen), content_type="image/png")
+    else:
+        respuesta = HttpResponse('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#e5e7eb" stroke="#64748b" stroke-width="3" d="M8 6h48v28c0 12-12 20-24 26C20 54 8 46 8 34Z"/><path fill="#94a3b8" d="M32 12v40C20 46 14 40 14 32V12Z"/></svg>', content_type="image/svg+xml")
+    respuesta["Cache-Control"] = "no-cache"
+    respuesta["X-Content-Type-Options"] = "nosniff"
+    return respuesta
+
+@login_required(login_url="login")
+@require_POST
+def editar_escudo(request, pk):
+    from io import BytesIO
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    equipo = get_object_or_404(Equipo, pk=pk)
+    if not request.user.is_staff and equipo.usuario_delegado_id != request.user.pk:
+        return HttpResponse("No tienes permiso.", status=403)
+    if request.POST.get("accion") == "quitar":
+        with transaction.atomic():
+            EscudoEquipo.objects.filter(equipo=equipo).delete()
+            _registrar_historial(request, "Equipo", "Quitar escudo", equipo.nombre)
+        messages.success(request, "Escudo eliminado.")
+        return redirect("equipos")
+    archivo = request.FILES.get("escudo")
+    if not archivo or archivo.size > 2 * 1024 * 1024:
+        messages.error(request, "Selecciona una imagen de hasta 2 MB.")
+        return redirect("equipos")
+    try:
+        with Image.open(archivo) as im:
+            if im.format not in ("PNG", "JPEG", "WEBP") or im.width * im.height > 16000000:
+                raise ValueError("Formato o dimensiones no permitidos")
+            im = ImageOps.exif_transpose(im).convert("RGBA")
+            im.thumbnail((256, 256), Image.Resampling.LANCZOS)
+            buffer = BytesIO()
+            im.save(buffer, format="PNG")
+            datos = buffer.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError, UnidentifiedImageError):
+        messages.error(request, "Imagen inválida. Usa PNG, JPG o WebP.")
+        return redirect("equipos")
+    with transaction.atomic():
+        EscudoEquipo.objects.update_or_create(equipo=equipo, defaults={"imagen": datos})
+        _registrar_historial(request, "Equipo", "Cambiar escudo", equipo.nombre)
+    messages.success(request, "Escudo actualizado correctamente.")
+    return redirect("equipos")
