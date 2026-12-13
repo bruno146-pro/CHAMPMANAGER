@@ -1278,6 +1278,12 @@
                                                                         {% csrf_token %}
                                                                         <input type="hidden" name="accion" value="registrar_penal">
 
+                                                                        <div class="rounded-lg bg-white border border-yellow-200 p-3 text-sm">
+                                                                            <p class="font-bold">Ronda de lanzadores {{ partido.penales_ronda_lanzadores }}</p>
+                                                                            <p>{{ partido.penales_jugadores_usados }} de {{ partido.penales_total_habilitados }} jugadores ya lanzaron.</p>
+                                                                            <p>{{ partido.jugadores_penal_habilitados|length }} pendientes de lanzar.</p>
+                                                                            {% if not partido.jugadores_penal_habilitados %}<p class="text-red-700">No hay jugadores habilitados.</p>{% endif %}
+                                                                        </div>
                                                                         <label class="block text-xs font-bold text-gray-700">
                                                                             Jugador que ejecutará
                                                                         </label>
@@ -1305,7 +1311,7 @@
                                                                             <option value="0">Fallado</option>
                                                                         </select>
 
-                                                                        <button type="submit" class="action-btn btn-yellow w-full">
+                                                                        <button type="submit" class="action-btn btn-yellow w-full" {% if not partido.jugadores_penal_habilitados %}disabled{% endif %}>
                                                                             <i class="fa-solid fa-futbol"></i>
                                                                             Registrar lanzamiento
                                                                         </button>

@@ -1828,6 +1828,22 @@ def _jugador_expulsado(partido, jugador):
     ).exists() or EventoPartido.objects.filter(partido=partido, jugador=jugador, tipo="tarjeta_roja").exists()
 
 
+def _rotacion_penales(jugadores, lanzamientos, equipo_id):
+    """Reconstruye los ciclos por equipo sin modificar el historial."""
+    habilitados = {j.pk for j in jugadores}
+    usados = set()
+    ronda = 1
+    for lanzamiento in sorted(lanzamientos, key=lambda l: l.orden):
+        if lanzamiento.equipo_id != equipo_id:
+            continue
+        if lanzamiento.jugador_id in habilitados:
+            usados.add(lanzamiento.jugador_id)
+        if habilitados and usados == habilitados:
+            usados.clear()
+            ronda += 1
+    return [j for j in jugadores if j.pk not in usados], len(usados), ronda
+
+
 @login_required(login_url="login")
 def lista_partidos(request):
     """
@@ -1937,10 +1953,14 @@ def lista_partidos(request):
                 if equipo_id == partido.equipo_local_id
                 else partido.equipo_visitante
             )
-            partido.jugadores_penal_habilitados = (
+            jugadores = (
                 partido.jugadores_local_habilitados if equipo_id == partido.equipo_local_id
                 else partido.jugadores_visitante_habilitados
             )
+            (partido.jugadores_penal_habilitados, partido.penales_jugadores_usados,
+             partido.penales_ronda_lanzadores) = _rotacion_penales(
+                jugadores, partido.lanzamientos_penales_lista, equipo_id)
+            partido.penales_total_habilitados = len(jugadores)
 
     # EQUIPOS DISPONIBLES SEGÚN EL USUARIO
     if request.user.is_staff:
@@ -2770,6 +2790,16 @@ def gestionar_evento_partido(request, pk):
 
                 if _jugador_expulsado(partido, jugador):
                     messages.error(request, "El jugador está expulsado y no puede ejecutar penales.")
+                    return redirect("partidos")
+
+                expulsados = set(Estadistica.objects.filter(id_partido=partido).filter(
+                    Q(tarjetas_rojas__gt=0) | Q(tarjetas_amarillas__gte=2)
+                ).values_list("id_jugador_id", flat=True))
+                expulsados.update(EventoPartido.objects.filter(partido=partido, tipo="tarjeta_roja").values_list("jugador_id", flat=True))
+                jugadores = list(Jugador.objects.filter(id_equipo_id=equipo_id).exclude(pk__in=expulsados))
+                disponibles, _, _ = _rotacion_penales(jugadores, lanzamientos, equipo_id)
+                if jugador.pk not in {j.pk for j in disponibles}:
+                    messages.error(request, "Este jugador ya lanzó. Deben ejecutar los demás jugadores habilitados antes de repetir.")
                     return redirect("partidos")
 
                 jugador_nombre = str(jugador)

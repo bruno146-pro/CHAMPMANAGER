@@ -511,3 +511,41 @@ class PruebasChampmanager(TestCase):
         estadistica = Estadistica.objects.get(id_partido=self.partido, id_jugador=self.jugador)
         self.assertEqual((estadistica.tarjetas_amarillas, estadistica.tarjetas_rojas), (2, 1))
         self.assertEqual(EventoPartido.objects.filter(partido=self.partido, tipo="tarjeta_roja").count(), 1)
+
+    def preparar_rotacion(self):
+        segundo = Jugador.objects.create(nombre="Segundo", apellido="Local", id_equipo=self.local)
+        visita = Jugador.objects.create(nombre="Primero", apellido="Visita", id_equipo=self.visitante)
+        self.preparar_penales()
+        return segundo, visita
+
+    def test_44_penal_repetido_bloqueado(self):
+        segundo, visita = self.preparar_rotacion()
+        for jugador in (self.jugador, visita, self.jugador):
+            self.accion_partido("registrar_penal", id_jugador=jugador.pk, convertido=1)
+        self.assertEqual(LanzamientoPenal.objects.filter(partido=self.partido).count(), 2)
+        self.partido.refresh_from_db()
+        self.assertEqual((self.partido.penales_local, self.partido.penales_visitante), (1, 1))
+
+    def test_45_penal_fallado_cuenta_rotacion(self):
+        segundo, visita = self.preparar_rotacion()
+        self.accion_partido("registrar_penal", id_jugador=self.jugador.pk, convertido=0)
+        self.accion_partido("registrar_penal", id_jugador=visita.pk, convertido=0)
+        self.accion_partido("registrar_penal", id_jugador=self.jugador.pk, convertido=1)
+        self.assertEqual(LanzamientoPenal.objects.filter(partido=self.partido).count(), 2)
+
+    def test_46_nuevo_ciclo_penales(self):
+        segundo, visita = self.preparar_rotacion()
+        for jugador in (self.jugador, visita, segundo, visita, self.jugador):
+            self.accion_partido("registrar_penal", id_jugador=jugador.pk, convertido=1)
+        self.assertEqual(LanzamientoPenal.objects.filter(partido=self.partido).count(), 5)
+
+    def test_47_expulsado_no_impide_nuevo_ciclo(self):
+        expulsado = Jugador.objects.create(nombre="Expulsado", apellido="Local", id_equipo=self.local)
+        self.iniciar()
+        self.accion_partido("tarjeta_roja", id_jugador=expulsado.pk, minuto=5)
+        self.partido.refresh_from_db()
+        visita = Jugador.objects.create(nombre="Primero", apellido="Visita", id_equipo=self.visitante)
+        self.preparar_penales()
+        for jugador in (self.jugador, visita, self.jugador):
+            self.accion_partido("registrar_penal", id_jugador=jugador.pk, convertido=1)
+        self.assertEqual(LanzamientoPenal.objects.filter(partido=self.partido).count(), 3)
