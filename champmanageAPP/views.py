@@ -510,6 +510,8 @@ def index(request):
     tablas_posiciones = []
 
     for campeonato in campeonatos_usuario:
+        if campeonato.tipo != "liga":
+            continue
         posiciones = _obtener_tabla_posiciones(
             campeonato,
             equipos_usuario_ids,
@@ -634,7 +636,6 @@ def lista_campeonatos(request):
     for campeonato in campeonatos:
         if campeonato.tipo == "copa":
             campeonato.equipos_copa = list(_equipos_copa(campeonato))
-            campeonato.rondas_copa = _rondas_copa(campeonato) if campeonato.fixture_generado else []
 
     seleccionado = request.GET.get("programacion", "")
     torneo_programacion = next((c for c in campeonatos if str(c.pk) == seleccionado), None)
@@ -4375,7 +4376,7 @@ def rankings_publicos(request):
             encuentros = []
             for e in ronda['encuentros']:
                 p = e['partido']
-                encuentros.append({'numero': e['numero'], 'escudo_local': reverse('ver_escudo', args=[p.equipo_local_id]) if p else '', 'escudo_visitante': reverse('ver_escudo', args=[p.equipo_visitante_id]) if p else '', 'local': p.equipo_local.nombre if p else 'Por definir', 'visitante': p.equipo_visitante.nombre if p else 'Por definir', 'marcador': f'{p.resultado_local} - {p.resultado_visitante}' if p and p.estado != 'programado' else 'vs', 'penales': f'{p.penales_local} - {p.penales_visitante}' if p and p.penales_local is not None and p.penales_visitante is not None else None, 'clasificado': p.equipo_clasificado.nombre if p and p.equipo_clasificado else None})
+                encuentros.append({'numero': e['numero'], 'estado': p.get_estado_display() if p else 'Por definir', 'escudo_local': reverse('ver_escudo', args=[p.equipo_local_id]) if p else '', 'escudo_visitante': reverse('ver_escudo', args=[p.equipo_visitante_id]) if p else '', 'local': p.equipo_local.nombre if p else 'Por definir', 'visitante': p.equipo_visitante.nombre if p else 'Por definir', 'marcador': f'{p.resultado_local} - {p.resultado_visitante}' if p and p.estado != 'programado' else 'vs', 'penales': f'{p.penales_local} - {p.penales_visitante}' if p and p.penales_local is not None and p.penales_visitante is not None else None, 'clasificado': p.equipo_clasificado.nombre if p and p.equipo_clasificado else None})
             respuesta['rondas'].append({'nombre': ronda['nombre'], 'encuentros': encuentros})
     return JsonResponse(respuesta)
 

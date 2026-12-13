@@ -795,3 +795,33 @@ class PruebasChampmanager(TestCase):
         r = self.client.post(reverse("crear_jugador"), dict(nombre="Nuevo", apellido="Prueba", id_equipo=self.local.pk))
         self.assertEqual(r.status_code, 200)
         self.assertIn("rut", r.context["form"].errors)
+
+
+    def test_81_clasificacion_inicio_delegado(self):
+        self.client.force_login(self.delegado)
+        self.assertContains(self.client.get(reverse("index")), 'id="ranking-copa"')
+
+    def test_82_clasificacion_inicio_admin(self):
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("indexadmin")), 'id="ranking-copa"')
+
+    def test_83_copa_clasificacion_y_programacion(self):
+        torneo = self.generar_copa("manual", [self.local, self.visitante])
+        datos = self.client.get(reverse("rankings_publicos"), {"campeonato": torneo.pk}).json()
+        self.assertEqual(datos["tipo"], "copa")
+        self.assertEqual(datos["rondas"][0]["encuentros"][0]["local"], self.local.nombre)
+        self.assertEqual(datos["rondas"][0]["encuentros"][0]["estado"], "Programado")
+        respuesta = self.client.get(reverse("campeonatos"), {"programacion": torneo.pk})
+        self.assertContains(respuesta, "Ver clasificación en Inicio")
+        self.assertNotContains(respuesta, 'aria-label="Rondas de eliminación"')
+        self.assertContains(respuesta, 'id="programacion"')
+
+    def test_84_liga_clasificacion_actualizada(self):
+        self.partido.estado = "finalizado"
+        self.partido.resultado_local = 3
+        self.partido.resultado_visitante = 1
+        self.partido.save()
+        datos = self.client.get(reverse("rankings_publicos"), {"campeonato": self.campeonato.pk}).json()
+        self.assertEqual(datos["posiciones"][0]["equipo"], self.local.nombre)
+        self.assertEqual(datos["posiciones"][0]["pts"], 3)
+        self.assertEqual(datos["posiciones"][0]["dg"], 2)

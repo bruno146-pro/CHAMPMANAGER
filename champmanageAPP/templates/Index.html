@@ -636,149 +636,30 @@
                     </div>
                 </section>
 
-                <!-- CAMPEONATOS Y TABLAS DE POSICIONES -->
-                <section id="campeonatos" class="content-section space-y-6">
-
-                    <div>
-                        <h3 class="text-lg font-bold">Tablas de posiciones</h3>
-                        <p class="text-sm text-gray-500 mt-1">
-                            Cada campeonato tiene su propia clasificación.
-                            Se muestran todos los equipos inscritos para comparar
-                            la posición de los tuyos.
-                        </p>
-                    </div>
-
-                    {% for tabla in tablas_posiciones %}
-
-                        <div class="section-card overflow-hidden">
-
-                            <div class="p-5 md:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-
-                                <div class="flex items-center gap-3">
-                                    <div class="w-11 h-11 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
-                                        <i class="fa-solid fa-trophy text-lg"></i>
-                                    </div>
-
-                                    <div>
-                                        <h4 class="font-bold text-lg">
-                                            {{ tabla.campeonato.nombre }}
-                                        </h4>
-                                        <p class="text-xs text-gray-500">
-                                            Tabla de posiciones del campeonato
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <span class="text-xs bg-red-50 text-red-600 px-3 py-2 rounded-full font-semibold w-fit">
-                                    <i class="fa-solid fa-ranking-star mr-1"></i>
-                                    Clasificación general
-                                </span>
-
-                            </div>
-
-                            <div class="overflow-x-auto">
-                                <table class="w-full text-sm text-left whitespace-nowrap">
-
-                                    <thead class="bg-gray-900 text-white uppercase text-xs">
-                                        <tr>
-                                            <th class="px-5 py-4 text-center">Pos.</th>
-                                            <th class="px-5 py-4">Equipo</th>
-                                            <th class="px-4 py-4 text-center">PJ</th>
-                                            <th class="px-4 py-4 text-center">PG</th>
-                                            <th class="px-4 py-4 text-center">PE</th>
-                                            <th class="px-4 py-4 text-center">PP</th>
-                                            <th class="px-4 py-4 text-center">GF</th>
-                                            <th class="px-4 py-4 text-center">GC</th>
-                                            <th class="px-4 py-4 text-center">DG</th>
-                                            <th class="px-5 py-4 text-center">PTS</th>
-                                        </tr>
-                                    </thead>
-
-                                    <tbody class="divide-y divide-gray-100">
-
-                                        {% for fila in tabla.equipos %}
-                                            <tr class="table-row {% if fila.es_mio %}bg-red-50{% endif %}">
-
-                                                <td class="px-5 py-4 text-center font-bold text-gray-600">
-                                                    {{ forloop.counter }}
-                                                </td>
-
-                                                <td class="px-5 py-4 font-semibold">
-                                                    <div class="flex items-center gap-3">
-
-                                                        <div class="w-9 h-9 rounded-lg {% if fila.es_mio %}bg-red-100 text-red-600{% else %}bg-gray-100 text-gray-500{% endif %} flex items-center justify-center">
-                                                            <i class="fa-solid fa-shield-halved"></i>
-                                                        </div>
-
-                                                        <span>
-                                                            <img src="{% url 'ver_escudo' fila.equipo.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ fila.equipo.nombre }}
-
-                                                            {% if fila.es_mio %}
-                                                                <span class="ml-1 text-xs font-bold text-red-600">
-                                                                    (Mi equipo)
-                                                                </span>
-                                                            {% endif %}
-                                                        </span>
-
-                                                    </div>
-                                                </td>
-
-                                                <td class="px-4 py-4 text-center">{{ fila.pj }}</td>
-                                                <td class="px-4 py-4 text-center">{{ fila.pg }}</td>
-                                                <td class="px-4 py-4 text-center">{{ fila.pe }}</td>
-                                                <td class="px-4 py-4 text-center">{{ fila.pp }}</td>
-                                                <td class="px-4 py-4 text-center">{{ fila.gf }}</td>
-                                                <td class="px-4 py-4 text-center">{{ fila.gc }}</td>
-                                                <td class="px-4 py-4 text-center">{{ fila.dg }}</td>
-
-                                                <td class="px-5 py-4 text-center">
-                                                    <span class="inline-flex items-center justify-center min-w-9 rounded-lg {% if fila.es_mio %}bg-red-600 text-white{% else %}bg-gray-100 text-gray-800{% endif %} px-3 py-1 font-extrabold">
-                                                        {{ fila.pts }}
-                                                    </span>
-                                                </td>
-
-                                            </tr>
-
-                                        {% empty %}
-                                            <tr>
-                                                <td colspan="10" class="px-5 py-10 text-center text-gray-500">
-                                                    No hay equipos inscritos en este campeonato.
-                                                </td>
-                                            </tr>
-                                        {% endfor %}
-
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            <div class="px-5 py-4 bg-gray-50 border-t border-gray-100">
-                                <p class="text-xs text-gray-500">
-                                    PJ: Partidos jugados · PG: Ganados · PE: Empatados ·
-                                    PP: Perdidos · GF: Goles a favor · GC: Goles en contra ·
-                                    DG: Diferencia de goles · PTS: Puntos.
-                                </p>
-                            </div>
-
-                        </div>
-
-                    {% empty %}
-
-                        <div class="section-card text-center py-12 px-5">
-                            <i class="fa-solid fa-trophy text-3xl text-gray-300"></i>
-
-                            <p class="font-semibold text-gray-700 mt-3">
-                                Todavía no participas en campeonatos.
-                            </p>
-
-                            <p class="text-sm text-gray-500 mt-1">
-                                Cuando tus equipos tengan una inscripción aprobada,
-                                sus tablas de posiciones aparecerán aquí.
-                            </p>
-                        </div>
-
-                    {% endfor %}
-                </section>
-
+<section id="campeonatos" class="section-card p-5 content-section">
+<div class="min-w-0">
+<h2 class="text-xl font-bold">Clasificación por campeonato</h2>
+<p class="text-sm text-gray-500 mt-2">Llaves de Copa y tablas de Liga. Actualización automática cada 15 segundos.</p>
+<label for="ranking-copa" class="block font-bold mt-6 mb-2">Selecciona un campeonato</label>
+<select id="ranking-copa" class="border rounded-lg p-3 w-full sm:w-auto max-w-full text-base"></select>
+<p id="ranking-estado" class="text-sm text-gray-600 mt-4" role="status">Cargando…</p><div id="ranking-contenido" class="mt-4 overflow-x-auto"></div>
+</div></section>
+<script>
+(()=>{
+const select=document.getElementById('ranking-copa'), out=document.getElementById('ranking-contenido'), status=document.getElementById('ranking-estado');
+let tab='clasificacion', data=null, seq=0;
+const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n;};
+function escudo(nombre,url){const d=document.createElement('span');d.className='inline-flex items-center gap-2';if(url){const i=document.createElement('img');i.src=url;i.alt='';i.className='w-9 h-9 object-contain';d.append(i);}d.append(document.createTextNode(nombre));return d;}
+function tabla(headers,rows){const t=el('table','','w-full text-sm bg-white border rounded-lg');const head=el('thead','','bg-neutral-900 text-white');const tr=el('tr');headers.forEach(x=>tr.append(el('th',x,'p-3 text-left whitespace-nowrap')));head.append(tr);t.append(head);const body=el('tbody');rows.forEach(row=>{const r=el('tr','','border-b');row.forEach(x=>{const td=el('td','','p-3');td.append(x instanceof Node?x:document.createTextNode(String(x)));r.append(td);});body.append(r);});t.append(body);return t;}
+function render(){out.replaceChildren();if(!data||!data.campeonato)return;
+if(tab==='clasificacion'){
+if(data.tipo==='liga'){out.append(tabla(['Pos.','Equipo','PJ','PG','PE','PP','GF','GC','DG','Pts'],data.posiciones.map(f=>[f.posicion,escudo(f.equipo,f.escudo),f.pj,f.pg,f.pe,f.pp,f.gf,f.gc,f.dg,f.pts])));if(!data.posiciones.length)out.append(el('p','Sin equipos inscritos.'));if(data.campeon)out.append(el('p','Campeón: '+data.campeon,'font-bold text-xl mt-3'));}
+else{const grid=el('div','','flex gap-4 overflow-x-auto pb-3');data.rondas.forEach(r=>{const col=el('div','','min-w-[240px] flex-1');col.append(el('h3',r.nombre,'font-bold text-xl mb-3'));r.encuentros.forEach(p=>{const card=el('article','','bg-white border rounded-lg p-4 mb-3');card.append(el('p','Partido '+p.numero,'text-xs text-gray-500'),escudo(p.local,p.escudo_local),el('div','','border-t my-2'),escudo(p.visitante,p.escudo_visitante),el('p',p.marcador,'text-xl font-bold mt-2'),el('p',p.estado||'Por definir','text-xs text-gray-500'));if(p.penales)card.append(el('p','Penales: '+p.penales));if(p.clasificado)card.append(el('p','Clasificado: '+p.clasificado,'text-green-700 text-sm'));col.append(card);});grid.append(col);});out.append(grid);if(!data.rondas.length)out.append(el('p','Llaves aún no disponibles.'));if(data.campeon)out.append(el('p','Campeón: '+data.campeon,'font-bold text-xl mt-3'));}return;}
+const rows=data[tab]||[];if(!rows.length){out.append(el('p','Todavía no hay estadísticas registradas.'));return;}out.append(tabla(['Pos.','Jugador','Equipo',tab==='goleadores'?'Goles':tab==='asistidores'?'Asist.':'MVP'],rows.map((f,i)=>[i+1,f.jugador,f.equipo,f.total])));}
+async function cargar(){const id=++seq;try{const url=new URL("{% url 'rankings_publicos' %}",location.origin);if(select.value)url.searchParams.set('campeonato',select.value);const r=await fetch(url,{cache:'no-store',credentials:'omit'});if(r.status===404&&select.value){select.replaceChildren();return cargar();}if(!r.ok)throw Error();const d=await r.json();if(id!==seq)return;const old=select.value;select.replaceChildren(...d.campeonatos.map(c=>{const n=el('option',c.nombre+' · '+c.tipo);n.value=c.id_campeonato;return n;}));if(d.campeonato)select.value=String(d.campeonato);data=d;render();status.textContent=d.campeonato?'Actualizado '+new Date().toLocaleTimeString('es-CL'):'No hay campeonatos disponibles.';}catch(e){if(id===seq)status.textContent='No se pudo actualizar. Reintentando…';}}
+select.addEventListener('change',()=>{data=null;out.replaceChildren();cargar();});cargar();setInterval(()=>{if(!document.hidden)cargar();},15000);
+})();
+</script>
                 <!-- PARTIDOS -->
                 <section id="partidos" class="section-card content-section overflow-hidden">
 
