@@ -105,6 +105,12 @@ class PartidoFormBase(forms.ModelForm):
                 "El equipo local y el visitante deben ser diferentes."
             )
 
+        copa = datos.get("id_campeonato")
+        if copa and copa.tipo == "copa" and copa.fixture_generado:
+            if not self.instance.pk or any(campo in self.changed_data for campo in ("id_campeonato", "equipo_local", "equipo_visitante", "ronda", "resultado_local", "resultado_visitante")):
+                raise ValidationError("Las llaves generadas solo permiten editar la programación.")
+        if self.instance.pk and self.instance.id_campeonato.tipo == "copa" and self.instance.id_campeonato.fixture_generado and "id_campeonato" in self.changed_data:
+            raise ValidationError("No puedes trasladar un partido de una llave generada.")
         return datos
 
 def _guardar_modelo(
@@ -620,6 +626,11 @@ def lista_campeonatos(request):
                 ).values_list("equipo_id", flat=True)
             )
 
+    for campeonato in campeonatos:
+        if campeonato.tipo == "copa":
+            campeonato.equipos_copa = list(_equipos_copa(campeonato))
+            campeonato.rondas_copa = _rondas_copa(campeonato) if campeonato.fixture_generado else []
+
     contexto = {
         "campeonatos": campeonatos,
         "equipos_delegado": equipos_delegado,
@@ -971,6 +982,91 @@ def crear_campeonato(request):
         contexto,
         "campeonatos",
     )
+
+
+
+RONDAS_COPA = {32: "dieciseisavos", 16: "octavos", 8: "cuartos", 4: "semifinal", 2: "final"}
+
+
+def _equipos_copa(campeonato):
+    return Equipo.objects.filter(Q(inscripciones__campeonato=campeonato) | Q(id_campeonato=campeonato)).distinct().order_by("nombre", "pk")
+
+
+def _rondas_copa(campeonato):
+    partidos = {p.numero_partido: p for p in Partido.objects.filter(id_campeonato=campeonato).select_related("equipo_local", "equipo_visitante", "equipo_clasificado")}
+    cantidad, inicio = campeonato.cantidad_equipos, 1
+    rondas = []
+    while cantidad in RONDAS_COPA:
+        n = cantidad // 2
+        rondas.append({"nombre": dict(Partido.RONDAS)[RONDAS_COPA[cantidad]], "encuentros": [{"numero": i, "partido": partidos.get(i)} for i in range(inicio, inicio+n)]})
+        inicio += n
+        cantidad //= 2
+    return rondas
+
+
+@admin_required
+@require_POST
+def generar_llaves_copa(request, pk):
+    import random
+    with transaction.atomic():
+        copa = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+        equipos = list(_equipos_copa(copa).values_list("pk", flat=True))
+        if copa.tipo != "copa" or copa.cantidad_equipos not in RONDAS_COPA or copa.fixture_generado or copa.estado == "finalizado" or Partido.objects.filter(id_campeonato=copa).exists() or len(equipos) != copa.cantidad_equipos:
+            messages.error(request, "La Copa debe estar completa y sin partidos previos.")
+            return redirect("campeonatos")
+        modo = request.POST.get("modo")
+        if modo == "manual":
+            try:
+                orden = [int(x) for x in request.POST.getlist("equipo")]
+            except ValueError:
+                orden = []
+            if len(orden) != len(equipos) or set(orden) != set(equipos):
+                messages.error(request, "Selecciona cada equipo exactamente una vez.")
+                return redirect("campeonatos")
+        elif modo == "sorteo":
+            orden = equipos[:]
+            random.SystemRandom().shuffle(orden)
+        else:
+            messages.error(request, "Modalidad inválida.")
+            return redirect("campeonatos")
+        Partido.objects.bulk_create([Partido(id_campeonato=copa, fecha=copa.fecha_inicio, ronda=RONDAS_COPA[len(orden)], numero_partido=i//2+1, equipo_local_id=orden[i], equipo_visitante_id=orden[i+1]) for i in range(0,len(orden),2)])
+        copa.fixture_generado = True
+        copa.save(update_fields=["fixture_generado"])
+    messages.success(request, "Llaves de Copa generadas correctamente.")
+    return redirect("campeonatos")
+
+
+def _avanzar_copa(partido):
+    copa = Campeonato.objects.select_for_update().get(pk=partido.id_campeonato_id)
+    if copa.tipo != "copa" or partido.estado != "finalizado":
+        return
+    ganador = partido.equipo_clasificado_id
+    if partido.resultado_local != partido.resultado_visitante:
+        ganador = partido.equipo_local_id if partido.resultado_local > partido.resultado_visitante else partido.equipo_visitante_id
+    if ganador not in (partido.equipo_local_id, partido.equipo_visitante_id):
+        return
+    partido.equipo_clasificado_id = ganador
+    partido.save(update_fields=["equipo_clasificado"])
+    if not copa.fixture_generado or not partido.numero_partido or partido.ronda == "final":
+        return
+    cantidad, inicio = copa.cantidad_equipos, 1
+    while cantidad in RONDAS_COPA and RONDAS_COPA[cantidad] != partido.ronda:
+        inicio += cantidad//2
+        cantidad //= 2
+    if cantidad not in RONDAS_COPA or cantidad <= 2:
+        return
+    indice = partido.numero_partido - inicio
+    if not 0 <= indice < cantidad//2:
+        return
+    primero = inicio + (indice//2)*2
+    previos = list(Partido.objects.filter(id_campeonato=copa, ronda=partido.ronda, numero_partido__in=[primero, primero+1], estado="finalizado").order_by("numero_partido"))
+    if len(previos) != 2 or not all(p.equipo_clasificado_id for p in previos):
+        return
+    siguiente, _ = Partido.objects.get_or_create(id_campeonato=copa, numero_partido=inicio+cantidad//2+indice//2, defaults={"ronda": RONDAS_COPA[cantidad//2], "fecha": min(copa.fecha_termino, max(p.fecha for p in previos)+timezone.timedelta(days=1)), "equipo_local_id": previos[0].equipo_clasificado_id, "equipo_visitante_id": previos[1].equipo_clasificado_id})
+    for anterior, posicion in zip(previos, ("local", "visitante")):
+        anterior.siguiente_partido = siguiente
+        anterior.siguiente_posicion = posicion
+        anterior.save(update_fields=["siguiente_partido", "siguiente_posicion"])
 
 
 @admin_required
@@ -1951,6 +2047,10 @@ def eliminar_partido(request, pk):
         pk=pk
     )
 
+    if partido.id_campeonato.tipo == "copa" and partido.id_campeonato.fixture_generado:
+        messages.error(request, "No puedes eliminar un partido de una llave generada.")
+        return redirect("partidos")
+
     return _eliminar_modelo(
         request,
         partido,
@@ -1983,6 +2083,8 @@ def gestionar_evento_partido(request, pk):
     try:
         with transaction.atomic():
 
+            referencia = get_object_or_404(Partido, pk=pk)
+            Campeonato.objects.select_for_update().get(pk=referencia.id_campeonato_id)
             partido = get_object_or_404(
                 Partido.objects.select_for_update(),
                 pk=pk
@@ -3011,6 +3113,9 @@ def gestionar_evento_partido(request, pk):
             # =========================================
 
             
+            if partido.estado == "finalizado":
+                _avanzar_copa(partido)
+
             if mensaje_notificacion:
                 datos = {
                     "tipo": tipo_evento if accion == "registrar_penal" else accion,

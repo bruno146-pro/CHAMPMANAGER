@@ -36,6 +36,8 @@ urlpatterns = [
         name="generar_fixture_liga"
     ),
 
+    path("campeonatos/<int:pk>/generar-llaves/", views.generar_llaves_copa, name="generar_llaves_copa"),
+
     # SOLICITUDES DE INSCRIPCIÓN
     path(
         "campeonatos/<int:pk>/solicitar/",
