@@ -1,3 +1,443 @@
-from django.test import TestCase
+from datetime import date, time, timedelta
+from io import BytesIO
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
 
-# Create your tests here.
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import (
+    Campeonato,
+    Equipo,
+    Jugador,
+    Partido,
+    Arbitro,
+    Cancha,
+    InscripcionEquipo,
+    EventoPartido,
+    Estadistica, SolicitudCampeonato, LanzamientoPenal, EscudoEquipo, HistorialActividad,
+)
+
+User = get_user_model()
+
+
+class PruebasChampmanager(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_user(
+            username="admin_prueba",
+            password="ClavePrueba123",
+            is_staff=True,
+        )
+
+        cls.delegado = User.objects.create_user(
+            username="delegado_prueba",
+            password="ClavePrueba123",
+        )
+
+        cls.otro_delegado = User.objects.create_user(
+            username="otro_delegado",
+            password="ClavePrueba123",
+        )
+
+        cls.campeonato = Campeonato.objects.create(
+            nombre="Liga de prueba",
+            tipo="liga",
+            cantidad_equipos=2,
+            fecha_inicio=date.today(),
+            fecha_termino=date.today() + timedelta(days=60),
+            minutos_tiempo=25,
+            minutos_alargue=10,
+        )
+
+        cls.local = Equipo.objects.create(
+            nombre="Equipo local",
+            delegado="Delegado local",
+            usuario_delegado=cls.delegado,
+        )
+
+        cls.visitante = Equipo.objects.create(
+            nombre="Equipo visitante",
+            delegado="Delegado visitante",
+            usuario_delegado=cls.otro_delegado,
+        )
+
+        for equipo in (cls.local, cls.visitante):
+            InscripcionEquipo.objects.create(
+                equipo=equipo,
+                campeonato=cls.campeonato,
+            )
+
+        cls.jugador = Jugador.objects.create(
+            nombre="Jugador",
+            apellido="Prueba",
+            numero_camiseta=10,
+            id_equipo=cls.local,
+        )
+
+        cls.arbitro = Arbitro.objects.create(
+            nombre="Arbitro",
+            apellido="Prueba",
+        )
+
+        cls.cancha = Cancha.objects.create(
+            nombre="Cancha de prueba",
+        )
+
+        cls.partido = Partido.objects.create(
+            fecha=date.today(),
+            hora=time(15, 0),
+            id_campeonato=cls.campeonato,
+            equipo_local=cls.local,
+            equipo_visitante=cls.visitante,
+            arbitro=cls.arbitro,
+            cancha=cls.cancha,
+            ronda="liga",
+        )
+
+    def accion_partido(self, accion, **datos):
+        return self.client.post(
+            reverse(
+                "gestionar_evento_partido",
+                args=[self.partido.pk],
+            ),
+            {"accion": accion, **datos},
+        )
+
+    def test_01_autenticacion(self):
+        self.assertTrue(
+            self.client.login(
+                username="admin_prueba",
+                password="ClavePrueba123",
+            )
+        )
+
+    def test_02_acceso_publico(self):
+        respuesta = self.client.get(
+            reverse("inicio_publico")
+        )
+        self.assertEqual(respuesta.status_code, 200)
+
+    def test_03_api_partidos_publicos(self):
+        respuesta = self.client.get(
+            reverse("partidos_publicos")
+        )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn(
+            "application/json",
+            respuesta["Content-Type"],
+        )
+
+    def test_04_delegado_no_puede_iniciar_partido(self):
+        self.client.force_login(self.delegado)
+        self.accion_partido("iniciar")
+
+        self.partido.refresh_from_db()
+        self.assertEqual(
+            self.partido.estado, "programado"
+        )
+
+    def test_05_administrador_inicia_partido(self):
+        self.client.force_login(self.admin)
+        self.accion_partido("iniciar")
+
+        self.partido.refresh_from_db()
+        self.assertEqual(
+            self.partido.estado, "en_juego"
+        )
+
+        self.assertTrue(
+            EventoPartido.objects.filter(
+                partido=self.partido,
+                tipo="iniciar",
+            ).exists()
+        )
+
+    def test_06_bloqueo_partido_sin_programacion(self):
+        self.client.force_login(self.admin)
+
+        self.partido.hora = None
+        self.partido.save(update_fields=["hora"])
+
+        self.accion_partido("iniciar")
+        self.partido.refresh_from_db()
+
+        self.assertEqual(
+            self.partido.estado, "programado"
+        )
+
+    def test_07_duracion_configurable(self):
+        self.client.force_login(self.admin)
+        self.accion_partido("iniciar")
+
+        self.partido.refresh_from_db()
+
+        self.assertEqual(self.partido.reloj_tiempo, 25)
+        self.assertEqual(self.partido.reloj_alargue, 10)
+        self.assertEqual(self.partido.reloj_limite, 1500)
+
+    def test_08_cronometro_iniciado(self):
+        self.client.force_login(self.admin)
+        self.accion_partido("iniciar")
+
+        self.partido.refresh_from_db()
+        self.assertIsNotNone(self.partido.reloj_inicio)
+
+    def test_09_calculo_minuto(self):
+        self.partido.reloj_inicio = (
+            timezone.now() - timedelta(seconds=125)
+        )
+
+        self.partido.reloj_base = 0
+        self.partido.reloj_segundos = 0
+
+        self.assertEqual(self.partido.reloj_minuto(), 3)
+
+    def test_10_descanso_detiene_cronometro(self):
+        self.client.force_login(self.admin)
+
+        self.accion_partido("iniciar")
+        self.accion_partido("fin_primer_tiempo")
+
+        self.partido.refresh_from_db()
+
+        self.assertEqual(self.partido.estado, "descanso")
+        self.assertIsNone(self.partido.reloj_inicio)
+
+    def test_11_segundo_tiempo(self):
+        self.client.force_login(self.admin)
+
+        self.accion_partido("iniciar")
+        self.accion_partido("fin_primer_tiempo")
+        self.accion_partido("iniciar_segundo_tiempo")
+
+        self.partido.refresh_from_db()
+
+        self.assertEqual(self.partido.estado, "en_juego")
+        self.assertEqual(
+            self.partido.periodo, "segundo_tiempo"
+        )
+        self.assertEqual(self.partido.reloj_base, 1500)
+        self.assertIsNotNone(self.partido.reloj_inicio)
+
+    def test_12_historial_restringido(self):
+        self.client.force_login(self.delegado)
+
+        respuesta = self.client.get(reverse("historial_actividad"))
+
+        self.assertEqual(respuesta.status_code, 302)
+
+    def crear_torneo(self, tipo, equipos=()):
+        torneo = Campeonato.objects.create(nombre="Torneo adicional", tipo=tipo,
+            cantidad_equipos=len(equipos) or 2, fecha_inicio=date.today(),
+            fecha_termino=date.today()+timedelta(days=90))
+        for equipo in equipos:
+            InscripcionEquipo.objects.create(campeonato=torneo, equipo=equipo)
+        return torneo
+
+    def crear_por_formulario(self, tipo):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("crear_campeonato"), dict(nombre="Nuevo torneo", tipo=tipo,
+            cantidad_equipos=4, fecha_inicio=date.today().isoformat(),
+            fecha_termino=(date.today()+timedelta(days=90)).isoformat(),
+            estado="planificación", minutos_tiempo=25, minutos_alargue=10))
+        self.assertTrue(Campeonato.objects.filter(nombre="Nuevo torneo", tipo=tipo).exists())
+
+    def test_13_crear_liga(self):
+        self.crear_por_formulario("liga")
+
+    def test_14_crear_copa(self):
+        self.crear_por_formulario("copa")
+
+    def solicitar(self):
+        torneo = self.crear_torneo("liga")
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("solicitar_campeonato", args=[torneo.pk]), {"equipo":self.local.pk})
+        return SolicitudCampeonato.objects.get(campeonato=torneo, equipo=self.local)
+
+    def test_15_solicitud(self):
+        self.assertEqual(self.solicitar().estado, "pendiente")
+
+    def test_16_aprobacion(self):
+        solicitud = self.solicitar()
+        self.client.force_login(self.admin)
+        self.client.post(reverse("gestionar_solicitud", args=[solicitud.pk]), {"accion":"aprobar"})
+        solicitud.refresh_from_db()
+        self.assertEqual(solicitud.estado,"aprobada")
+        self.assertTrue(InscripcionEquipo.objects.filter(campeonato=solicitud.campeonato,equipo=self.local).exists())
+
+    def test_17_fixture_liga(self):
+        torneo = self.crear_torneo("liga", [self.local,self.visitante])
+        self.client.force_login(self.admin)
+        url = reverse("generar_fixture_liga", args=[torneo.pk])
+        self.client.post(url)
+        self.client.post(url)
+        torneo.refresh_from_db()
+        self.assertTrue(torneo.fixture_generado)
+        self.assertEqual(set(Partido.objects.filter(id_campeonato=torneo).values_list("equipo_local_id","equipo_visitante_id")), {(self.local.pk,self.visitante.pk),(self.visitante.pk,self.local.pk)})
+        self.assertEqual(Partido.objects.filter(id_campeonato=torneo).count(),2)
+
+    def generar_copa(self, modo, equipos):
+        torneo = self.crear_torneo("copa", equipos)
+        self.client.force_login(self.admin)
+        self.client.post(reverse("generar_llaves_copa",args=[torneo.pk]), {"modo":modo,"equipo":[e.pk for e in equipos]})
+        torneo.refresh_from_db()
+        self.assertTrue(torneo.fixture_generado)
+        return torneo
+
+    def test_18_copa_manual(self):
+        torneo = self.generar_copa("manual",[self.visitante,self.local])
+        partido = Partido.objects.get(id_campeonato=torneo)
+        self.assertEqual(partido.equipo_local_id,self.visitante.pk)
+        self.assertEqual(partido.equipo_visitante_id,self.local.pk)
+
+    def test_19_copa_sorteo(self):
+        torneo = self.generar_copa("sorteo",[self.local,self.visitante])
+        partido = Partido.objects.get(id_campeonato=torneo)
+        self.assertEqual({partido.equipo_local_id,partido.equipo_visitante_id},{self.local.pk,self.visitante.pk})
+
+    def iniciar(self):
+        self.client.force_login(self.admin)
+        self.accion_partido("iniciar")
+
+    def test_20_gol(self):
+        self.iniciar()
+        self.accion_partido("gol_local",id_jugador=self.jugador.pk,minuto=5)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.resultado_local,1)
+        self.assertEqual(Estadistica.objects.get(id_partido=self.partido,id_jugador=self.jugador).goles,1)
+
+    def test_21_asistencia(self):
+        asistente = Jugador.objects.create(nombre="Asistente",apellido="Prueba",id_equipo=self.local)
+        self.iniciar()
+        self.accion_partido("gol_local",id_jugador=self.jugador.pk,id_asistente=asistente.pk,minuto=5)
+        self.assertEqual(Estadistica.objects.get(id_partido=self.partido,id_jugador=asistente).asistencias,1)
+
+    def comprobar_tarjeta(self, tipo, campo):
+        self.iniciar()
+        self.accion_partido(tipo,id_jugador=self.jugador.pk,minuto=5)
+        self.assertEqual(getattr(Estadistica.objects.get(id_partido=self.partido,id_jugador=self.jugador),campo),1)
+        self.assertTrue(EventoPartido.objects.filter(partido=self.partido,tipo=tipo).exists())
+
+    def test_22_amarilla(self):
+        self.comprobar_tarjeta("tarjeta_amarilla","tarjetas_amarillas")
+
+    def test_23_roja(self):
+        self.comprobar_tarjeta("tarjeta_roja","tarjetas_rojas")
+
+    def preparar_penales(self):
+        self.campeonato.tipo="copa"
+        self.campeonato.save(update_fields=["tipo"])
+        self.partido.ronda="final"
+        self.partido.estado="descanso"
+        self.partido.periodo="alargue_segundo_tiempo"
+        self.partido.save()
+        self.client.force_login(self.admin)
+        self.accion_partido("iniciar_penales",equipo_inicia_penales=self.local.pk)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.periodo,"penales")
+
+    def test_24_inicio_penales(self):
+        self.preparar_penales()
+        self.assertEqual((self.partido.penales_local,self.partido.penales_visitante),(0,0))
+
+    def test_25_alternancia(self):
+        self.preparar_penales()
+        self.accion_partido("registrar_penal",id_jugador=self.jugador.pk,convertido=1)
+        self.accion_partido("registrar_penal",id_jugador=self.jugador.pk,convertido=1)
+        self.assertEqual(LanzamientoPenal.objects.filter(partido=self.partido).count(),1)
+
+    def test_26_ganador_penales(self):
+        self.preparar_penales()
+        for i in range(3):
+            local = Jugador.objects.create(nombre=f"Local {i}",apellido="Prueba",id_equipo=self.local)
+            visita = Jugador.objects.create(nombre=f"Visita {i}",apellido="Prueba",id_equipo=self.visitante)
+            self.accion_partido("registrar_penal",id_jugador=local.pk,convertido=1)
+            self.accion_partido("registrar_penal",id_jugador=visita.pk,convertido=0)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado,"finalizado")
+        self.assertEqual(self.partido.equipo_clasificado_id,self.local.pk)
+        self.assertEqual((self.partido.resultado_local,self.partido.resultado_visitante),(0,0))
+
+    def finalizar_con_ganador(self, partido):
+        self.partido=partido
+        partido.estado="descanso"
+        partido.periodo="segundo_tiempo"
+        partido.resultado_local=1
+        partido.save()
+        self.client.force_login(self.admin)
+        self.accion_partido("partido_finalizado")
+        partido.refresh_from_db()
+        self.assertEqual(partido.estado,"finalizado")
+
+    def test_27_clasificacion_automatica(self):
+        extras=[Equipo.objects.create(nombre=f"Extra {i}",delegado="Prueba") for i in range(2)]
+        torneo=self.generar_copa("manual",[self.local,self.visitante,*extras])
+        partidos=list(Partido.objects.filter(id_campeonato=torneo).order_by("numero_partido"))
+        for partido in partidos:
+            self.finalizar_con_ganador(partido)
+        final=Partido.objects.get(id_campeonato=torneo,ronda="final")
+        self.assertEqual((final.equipo_local_id,final.equipo_visitante_id),(self.local.pk,extras[0].pk))
+
+    def test_28_campeon(self):
+        torneo=self.generar_copa("manual",[self.local,self.visitante])
+        self.finalizar_con_ganador(Partido.objects.get(id_campeonato=torneo))
+        torneo.refresh_from_db()
+        self.assertEqual(torneo.campeon_id,self.local.pk)
+        self.assertEqual(torneo.estado,"finalizado")
+
+    def test_29_mvp(self):
+        self.partido.estado="finalizado"
+        self.partido.save()
+        self.client.force_login(self.admin)
+        self.client.post(reverse("asignar_jugador_destacado",args=[self.partido.pk]),{"jugador_destacado":self.jugador.pk})
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.jugador_destacado_id,self.jugador.pk)
+
+    def test_30_rankings(self):
+        self.partido.estado="finalizado"
+        self.partido.save()
+        Estadistica.objects.create(id_partido=self.partido,id_jugador=self.jugador,goles=2,asistencias=1)
+        r=self.client.get(reverse("rankings_publicos"),{"campeonato":self.campeonato.pk})
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()["goleadores"][0]["total"],2)
+        self.assertEqual(r.json()["asistidores"][0]["total"],1)
+
+    def test_31_acta_pdf(self):
+        self.partido.estado="finalizado"
+        self.partido.save()
+        self.client.force_login(self.admin)
+        r=self.client.get(reverse("descargar_acta_partido",args=[self.partido.pk]))
+        self.assertEqual(r.status_code,200)
+        self.assertTrue(b"".join(r.streaming_content).startswith(b"%PDF-"))
+
+    def test_32_permisos_acta(self):
+        self.partido.estado="finalizado"
+        self.partido.save()
+        ajeno=User.objects.create_user(username="ajeno")
+        self.client.force_login(ajeno)
+        self.assertEqual(self.client.get(reverse("descargar_acta_partido",args=[self.partido.pk])).status_code,404)
+
+    def imagen_prueba(self):
+        buffer=BytesIO()
+        Image.new("RGB",(32,32),"red").save(buffer,format="PNG")
+        return SimpleUploadedFile("escudo.png",buffer.getvalue(),content_type="image/png")
+
+    def test_33_escudo(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("editar_escudo",args=[self.local.pk]),{"escudo":self.imagen_prueba()})
+        self.assertTrue(EscudoEquipo.objects.filter(equipo=self.local).exists())
+        self.assertEqual(self.client.get(reverse("ver_escudo",args=[self.local.pk])).status_code,200)
+
+    def test_34_escudo_ajeno(self):
+        self.client.force_login(self.delegado)
+        r=self.client.post(reverse("editar_escudo",args=[self.visitante.pk]),{"escudo":self.imagen_prueba()})
+        self.assertEqual(r.status_code,403)
+        self.assertFalse(EscudoEquipo.objects.filter(equipo=self.visitante).exists())
+
+    def test_35_historial(self):
+        self.iniciar()
+        self.assertTrue(HistorialActividad.objects.filter(usuario=self.admin,modulo="Partido",accion="iniciar").exists())

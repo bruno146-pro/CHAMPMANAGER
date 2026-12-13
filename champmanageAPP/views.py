@@ -1039,7 +1039,7 @@ def generar_llaves_copa(request, pk):
         Partido.objects.bulk_create([Partido(id_campeonato=copa, fecha=copa.fecha_inicio, ronda=RONDAS_COPA[len(orden)], numero_partido=i//2+1, equipo_local_id=orden[i], equipo_visitante_id=orden[i+1]) for i in range(0,len(orden),2)])
         copa.fixture_generado = True
         copa.save(update_fields=["fixture_generado"])
-    _registrar_historial(request, 'Campeonato', 'Generar llaves copa', 'Llaves de Copa generadas correctamente.', campeonato)
+    _registrar_historial(request, 'Campeonato', 'Generar llaves copa', 'Llaves de Copa generadas correctamente.', copa)
     messages.success(request, "Llaves de Copa generadas correctamente.")
     return redirect("campeonatos")
 
