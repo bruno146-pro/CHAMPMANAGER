@@ -978,7 +978,7 @@
                                                                     <select name="id_jugador" class="field" required>
                                                                         <option value="">Selecciona un jugador</option>
 
-                                                                        {% for jugador in partido.equipo_local.jugador_set.all %}
+                                                                        {% for jugador in partido.jugadores_local_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
                                                                                 {% if jugador.numero_camiseta %}
@@ -998,7 +998,7 @@
                                                                     <select name="id_asistente" class="field">
                                                                         <option value="">Sin asistencia</option>
 
-                                                                        {% for jugador in partido.equipo_local.jugador_set.all %}
+                                                                        {% for jugador in partido.jugadores_local_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
                                                                                 {% if jugador.numero_camiseta %}
@@ -1058,7 +1058,7 @@
                                                                     <select name="id_jugador" class="field" required>
                                                                         <option value="">Selecciona un jugador</option>
 
-                                                                        {% for jugador in partido.equipo_visitante.jugador_set.all %}
+                                                                        {% for jugador in partido.jugadores_visitante_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
                                                                                 {% if jugador.numero_camiseta %}
@@ -1078,7 +1078,7 @@
                                                                     <select name="id_asistente" class="field">
                                                                         <option value="">Sin asistencia</option>
 
-                                                                        {% for jugador in partido.equipo_visitante.jugador_set.all %}
+                                                                        {% for jugador in partido.jugadores_visitante_habilitados %}
                                                                             <option value="{{ jugador.pk }}">
                                                                                 {{ jugador.nombre }} {{ jugador.apellido }}
                                                                                 {% if jugador.numero_camiseta %}
@@ -1135,7 +1135,7 @@
                                                                         <option value="">Selecciona un jugador</option>
 
                                                                         <optgroup label="{{ partido.equipo_local.nombre }}">
-                                                                            {% for jugador in partido.equipo_local.jugador_set.all %}
+                                                                            {% for jugador in partido.jugadores_local_habilitados %}
                                                                                 <option value="{{ jugador.pk }}">
                                                                                     {{ jugador.nombre }} {{ jugador.apellido }}
                                                                                     {% if jugador.numero_camiseta %}
@@ -1146,7 +1146,7 @@
                                                                         </optgroup>
 
                                                                         <optgroup label="{{ partido.equipo_visitante.nombre }}">
-                                                                            {% for jugador in partido.equipo_visitante.jugador_set.all %}
+                                                                            {% for jugador in partido.jugadores_visitante_habilitados %}
                                                                                 <option value="{{ jugador.pk }}">
                                                                                     {{ jugador.nombre }} {{ jugador.apellido }}
                                                                                     {% if jugador.numero_camiseta %}
@@ -1285,7 +1285,7 @@
                                                                         <select name="id_jugador" class="field w-full" required>
                                                                             <option value="">Seleccionar jugador</option>
 
-                                                                            {% for jugador in partido.equipo_siguiente_penal.jugador_set.all %}
+                                                                            {% for jugador in partido.jugadores_penal_habilitados %}
                                                                                 <option value="{{ jugador.pk }}">
                                                                                     {{ jugador.nombre }} {{ jugador.apellido }}
                                                                                     {% if jugador.numero_camiseta %}

@@ -1822,6 +1822,12 @@ def eliminar_jugador(request, pk):
 # PARTIDOS
 # =========================================================
 
+def _jugador_expulsado(partido, jugador):
+    return Estadistica.objects.filter(id_partido=partido, id_jugador=jugador).filter(
+        Q(tarjetas_rojas__gt=0) | Q(tarjetas_amarillas__gte=2)
+    ).exists() or EventoPartido.objects.filter(partido=partido, jugador=jugador, tipo="tarjeta_roja").exists()
+
+
 @login_required(login_url="login")
 def lista_partidos(request):
     """
@@ -1895,6 +1901,12 @@ def lista_partidos(request):
             if estadistica.tarjetas_amarillas > 0 or estadistica.tarjetas_rojas > 0
         ]
 
+        expulsados = {e.id_jugador_id for e in partido.estadisticas_partido
+                      if e.tarjetas_rojas > 0 or e.tarjetas_amarillas >= 2}
+        expulsados.update(e.jugador_id for e in partido.eventos.all() if e.tipo == "tarjeta_roja")
+        partido.jugadores_local_habilitados = [j for j in partido.equipo_local.jugador_set.all() if j.pk not in expulsados]
+        partido.jugadores_visitante_habilitados = [j for j in partido.equipo_visitante.jugador_set.all() if j.pk not in expulsados]
+
         # Preparar historial y siguiente equipo de la tanda de penales
         partido.lanzamientos_penales_lista = list(
             partido.lanzamientos_penales.all()
@@ -1924,6 +1936,10 @@ def lista_partidos(request):
                 partido.equipo_local
                 if equipo_id == partido.equipo_local_id
                 else partido.equipo_visitante
+            )
+            partido.jugadores_penal_habilitados = (
+                partido.jugadores_local_habilitados if equipo_id == partido.equipo_local_id
+                else partido.jugadores_visitante_habilitados
             )
 
     # EQUIPOS DISPONIBLES SEGÚN EL USUARIO
@@ -2187,6 +2203,10 @@ def gestionar_evento_partido(request, pk):
                     )
                     return redirect("partidos")
 
+                if _jugador_expulsado(partido, jugador):
+                    messages.error(request, "El jugador está expulsado y no puede marcar goles.")
+                    return redirect("partidos")
+
                 # VALIDAR ASISTENTE
 
                 asistente_id = request.POST.get(
@@ -2207,6 +2227,10 @@ def gestionar_evento_partido(request, pk):
                             request,
                             "El asistente debe pertenecer al mismo equipo."
                         )
+                        return redirect("partidos")
+
+                    if _jugador_expulsado(partido, asistente):
+                        messages.error(request, "El asistente está expulsado.")
                         return redirect("partidos")
 
                     if asistente.pk == jugador.pk:
@@ -2366,6 +2390,10 @@ def gestionar_evento_partido(request, pk):
                     )
                     return redirect("partidos")
 
+                if _jugador_expulsado(partido, jugador):
+                    messages.error(request, "El jugador ya está expulsado.")
+                    return redirect("partidos")
+
                 minuto_texto = request.POST.get(
                     "minuto", ""
                 ).strip()
@@ -2397,6 +2425,9 @@ def gestionar_evento_partido(request, pk):
                 if accion == "tarjeta_amarilla":
                     estadistica.tarjetas_amarillas += 1
                     tipo_tarjeta = "Tarjeta amarilla"
+                    if estadistica.tarjetas_amarillas == 2:
+                        estadistica.tarjetas_rojas += 1
+                        tipo_tarjeta = "Segunda tarjeta amarilla (expulsión)"
                 else:
                     estadistica.tarjetas_rojas += 1
                     tipo_tarjeta = "Tarjeta roja"
@@ -2722,6 +2753,10 @@ def gestionar_evento_partido(request, pk):
 
                 if not jugador:
                     messages.error(request, "Debes seleccionar un jugador del equipo que debe ejecutar el penal.")
+                    return redirect("partidos")
+
+                if _jugador_expulsado(partido, jugador):
+                    messages.error(request, "El jugador está expulsado y no puede ejecutar penales.")
                     return redirect("partidos")
 
                 jugador_nombre = str(jugador)

@@ -441,3 +441,42 @@ class PruebasChampmanager(TestCase):
     def test_35_historial(self):
         self.iniciar()
         self.assertTrue(HistorialActividad.objects.filter(usuario=self.admin,modulo="Partido",accion="iniciar").exists())
+
+
+    def test_36_expulsado_no_marca(self):
+        self.iniciar()
+        self.accion_partido("tarjeta_roja", id_jugador=self.jugador.pk, minuto=5)
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=6)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.resultado_local, 0)
+        self.assertEqual(Estadistica.objects.get(id_partido=self.partido, id_jugador=self.jugador).goles, 0)
+
+    def test_37_expulsado_no_asiste(self):
+        goleador = Jugador.objects.create(nombre="Otro", apellido="Jugador", id_equipo=self.local)
+        self.iniciar()
+        self.accion_partido("tarjeta_roja", id_jugador=self.jugador.pk, minuto=5)
+        self.accion_partido("gol_local", id_jugador=goleador.pk, id_asistente=self.jugador.pk, minuto=6)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.resultado_local, 0)
+        self.assertEqual(Estadistica.objects.get(id_partido=self.partido, id_jugador=self.jugador).asistencias, 0)
+
+    def test_38_expulsado_no_patea(self):
+        self.iniciar()
+        self.accion_partido("tarjeta_roja", id_jugador=self.jugador.pk, minuto=5)
+        self.partido.refresh_from_db()
+        self.preparar_penales()
+        self.accion_partido("registrar_penal", id_jugador=self.jugador.pk, convertido=1)
+        self.assertFalse(LanzamientoPenal.objects.filter(partido=self.partido).exists())
+
+    def test_39_doble_amarilla(self):
+        self.iniciar()
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=1)
+        self.accion_partido("tarjeta_amarilla", id_jugador=self.jugador.pk, minuto=2)
+        self.accion_partido("tarjeta_amarilla", id_jugador=self.jugador.pk, minuto=3)
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=4)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.resultado_local, 1)
+        estadistica = Estadistica.objects.get(id_partido=self.partido, id_jugador=self.jugador)
+        self.assertEqual(estadistica.tarjetas_amarillas, 2)
+        self.assertEqual(estadistica.tarjetas_rojas, 1)
+        self.assertEqual(estadistica.goles, 1)
