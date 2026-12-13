@@ -4671,3 +4671,93 @@ def relojes_partidos(request):
     ids = [int(i) for i in ids if i.isdecimal() and len(i) <= 10]
     qs = Partido.objects.filter(pk__in=ids)
     return JsonResponse({"ahora": timezone.now().isoformat(), "relojes": {str(p.pk): p.reloj_datos() for p in qs}})
+
+
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.auth.validators import UnicodeUsernameValidator
+
+class CuentaForm(forms.Form):
+    username = forms.CharField(label="Nombre de usuario", max_length=150, validators=[UnicodeUsernameValidator()])
+    first_name = forms.CharField(label="Nombre", max_length=150)
+    last_name = forms.CharField(label="Apellido", max_length=150)
+    email = forms.EmailField(label="Correo electrónico", max_length=254)
+    rut = forms.CharField(label="RUT", max_length=20)
+    telefono = forms.CharField(label="Teléfono", max_length=25)
+
+    def __init__(self, usuario, *args, **kwargs):
+        self.usuario = usuario
+        super().__init__(*args, **kwargs)
+        if usuario.is_staff:
+            self.fields['rut'].required = False
+            self.fields['telefono'].required = False
+
+    def clean_username(self):
+        nombre = self.cleaned_data['username']
+        if User.objects.exclude(pk=self.usuario.pk).filter(username__iexact=nombre).exists():
+            raise ValidationError("Este usuario ya existe.")
+        return nombre
+
+    def clean_email(self):
+        correo = self.cleaned_data['email']
+        if User.objects.exclude(pk=self.usuario.pk).filter(email__iexact=correo).exists():
+            raise ValidationError("Este correo ya está registrado.")
+        return correo
+
+    def clean_rut(self):
+        valor = self.cleaned_data['rut']
+        if not valor:
+            return None
+        rut = normalizar_rut(valor)
+        if PerfilUsuario.objects.exclude(usuario=self.usuario).filter(rut=rut).exists():
+            raise ValidationError("Este RUT ya está registrado.")
+        return rut
+
+    def clean_telefono(self):
+        if not self.cleaned_data['telefono']:
+            return ''
+        return RegistroDelegadoForm.clean_telefono(self)
+
+
+@login_required(login_url="login")
+@never_cache
+def configuracion(request):
+    usuario = request.user
+    perfil = PerfilUsuario.objects.filter(usuario=usuario).first()
+    inicial = {campo: getattr(usuario, campo) for campo in ('username','first_name','last_name','email')}
+    inicial.update(rut=perfil.rut if perfil else '', telefono=perfil.telefono if perfil else '')
+    accion = request.POST.get('accion') if request.method == 'POST' else None
+    form = CuentaForm(usuario, request.POST if accion == 'perfil' else None, initial=inicial)
+    clave = PasswordChangeForm(usuario, request.POST if accion == 'clave' else None)
+    if accion == 'perfil' and form.is_valid():
+        try:
+            with transaction.atomic():
+                for campo in ('username','first_name','last_name','email'):
+                    setattr(usuario, campo, form.cleaned_data[campo])
+                usuario.save(update_fields=['username','first_name','last_name','email'])
+                PerfilUsuario.objects.update_or_create(usuario=usuario, defaults={'rut':form.cleaned_data['rut'], 'telefono':form.cleaned_data['telefono'], 'rol':'administrador' if usuario.is_staff else 'delegado'})
+                Equipo.objects.filter(usuario_delegado=usuario).update(delegado=usuario.get_full_name())
+                _registrar_historial(request, 'Cuenta', 'Editar', 'Perfil actualizado.')
+            messages.success(request, 'Datos actualizados correctamente.')
+            return redirect('configuracion')
+        except IntegrityError:
+            form.add_error(None, 'No se pudo guardar. Comprueba los datos duplicados.')
+    elif accion == 'clave' and clave.is_valid():
+        clave.save()
+        update_session_auth_hash(request, usuario)
+        _registrar_historial(request, 'Cuenta', 'Editar', 'Contraseña actualizada.')
+        messages.success(request, 'Contraseña actualizada correctamente.')
+        return redirect('configuracion')
+    elif accion == 'eliminar':
+        if usuario.is_staff or usuario.is_superuser:
+            messages.error(request, 'Las cuentas administrativas no se pueden eliminar desde esta sección.')
+        elif not usuario.check_password(request.POST.get('password', '')) or request.POST.get('confirmar') != 'si':
+            messages.error(request, 'Confirma la eliminación e ingresa tu contraseña correcta.')
+        else:
+            with transaction.atomic():
+                _registrar_historial(request, 'Cuenta', 'Eliminar', 'Cuenta eliminada por su titular.')
+                Equipo.objects.filter(usuario_delegado=usuario).update(delegado='Sin delegado asignado')
+                usuario.delete()
+            logout(request)
+            return redirect('inicio_publico')
+    return render(request, 'configuracion.html', {'form':form, 'clave':clave})

@@ -654,3 +654,51 @@ class PruebasChampmanager(TestCase):
         for campo in ("rut", "telefono", "first_name", "last_name"):
             self.client.post(reverse("registrarse"), self.datos_registro(**{campo: ""}))
             self.assertFalse(User.objects.filter(username="nuevo_delegado").exists())
+
+
+    def test_61_configuracion_requiere_login(self):
+        self.assertEqual(self.client.get(reverse('configuracion')).status_code,302)
+
+    def test_62_editar_perfil_propio(self):
+        self.client.force_login(self.delegado)
+        datos=self.datos_registro(accion='perfil', username='editado', usuario_id=self.otro_delegado.pk)
+        self.client.post(reverse('configuracion'),datos)
+        self.delegado.refresh_from_db()
+        self.assertEqual(self.delegado.username,'editado')
+        self.assertEqual(self.delegado.perfil.rut,'12345678-5')
+        self.otro_delegado.refresh_from_db()
+        self.assertEqual(self.otro_delegado.username,'otro_delegado')
+
+    def test_63_configuracion_rut_duplicado(self):
+        PerfilUsuario.objects.create(usuario=self.otro_delegado,rut='12345678-5')
+        self.client.force_login(self.delegado)
+        self.client.post(reverse('configuracion'),self.datos_registro(accion='perfil'))
+        self.delegado.refresh_from_db()
+        self.assertEqual(self.delegado.username,'delegado_prueba')
+
+    def test_64_cambiar_clave(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse('configuracion'),dict(accion='clave',old_password='ClavePrueba123',new_password1='NuevaClave987!',new_password2='NuevaClave987!'))
+        self.delegado.refresh_from_db()
+        self.assertTrue(self.delegado.check_password('NuevaClave987!'))
+        self.assertEqual(self.client.get(reverse('configuracion')).status_code,200)
+
+    def test_65_eliminar_conserva_deporte(self):
+        self.client.force_login(self.delegado)
+        respuesta=self.client.post(reverse('configuracion'),dict(accion='eliminar',password='ClavePrueba123',confirmar='si'))
+        self.assertRedirects(respuesta,reverse('inicio_publico'))
+        self.assertFalse(User.objects.filter(pk=self.delegado.pk).exists())
+        self.local.refresh_from_db()
+        self.assertIsNone(self.local.usuario_delegado_id)
+        self.assertTrue(Jugador.objects.filter(pk=self.jugador.pk).exists())
+        self.assertTrue(Partido.objects.filter(pk=self.partido.pk).exists())
+
+    def test_66_eliminar_clave_incorrecta(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse('configuracion'),dict(accion='eliminar',password='incorrecta',confirmar='si'))
+        self.assertTrue(User.objects.filter(pk=self.delegado.pk).exists())
+
+    def test_67_proteger_administrador(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse('configuracion'),dict(accion='eliminar',password='ClavePrueba123',confirmar='si'))
+        self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())

@@ -222,6 +222,7 @@
                     </div>
                 </div>
 
+                <a href="{% url 'configuracion' %}" class="nav-link mt-4"><i class="fa-solid fa-gear w-5"></i> Configuración</a>
                 <form method="post" action="{% url 'logout' %}" class="mt-4">
                     {% csrf_token %}
                     <button type="submit"
