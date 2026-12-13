@@ -338,7 +338,8 @@
                 </div>
 
             </div>
-        </header>
+        {% if user.is_authenticated %}<a href="{% url 'partidos' %}" class="inline-flex items-center gap-2 mt-2 text-sm font-semibold text-red-700"><i class="fa-solid fa-volume-high"></i> Notificaciones sonoras en Partidos</a>{% endif %}
+</header>
 
         <div class="p-5 md:p-8 space-y-8">
 

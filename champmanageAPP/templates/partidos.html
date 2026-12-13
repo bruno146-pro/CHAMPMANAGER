@@ -502,7 +502,10 @@
                     </a>
                 {% endif %}
             </div>
-        </header>
+        {% if user.is_authenticated %}
+<button type="button" id="cm-sonido" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold" aria-pressed="false">Activar sonido</button>
+{% endif %}
+</header>
 
         <div class="p-5 md:p-8 space-y-8">
 
@@ -2389,6 +2392,7 @@ function actualizarMarcador(partidoId, datos) {
 function procesarActualizacion(datos) {
     if (!datos || !datos.partido_id) return;
 
+    if (window.cmSonido) window.cmSonido(datos);
     const partidoId = datos.partido_id;
 
     actualizarMarcador(partidoId, datos);
@@ -2546,6 +2550,38 @@ function iniciarConexiones() {
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) setMenu(false, true); });
     mobile.addEventListener('change', () => setMenu(false));
     setMenu(false);
+})();
+</script>
+<script>
+(() => {
+ const b = document.getElementById('cm-sonido'); if (!b) return;
+ const key = 'cm-sonido-{{ user.pk }}';
+ let enabled = false, ctx, master;
+ try { enabled = localStorage.getItem(key) === '1'; } catch (_) {}
+ const update = () => { b.textContent = enabled ? 'Silenciar sonido' : 'Activar sonido'; b.setAttribute('aria-pressed', String(enabled)); };
+ function unlock() {
+   if (!enabled) return;
+   try {
+     if (!ctx) { const Audio = window.AudioContext || window.webkitAudioContext; if (!Audio) return; ctx = new Audio(); master = ctx.createGain(); master.gain.value = 0.16; master.connect(ctx.destination); }
+     master.gain.value = 0.16;
+     if (ctx.state !== 'running') ctx.resume().catch(() => {});
+   } catch (_) {}
+ }
+ const patterns = {
+ gol_local: [523,659,784,1047], gol_visitante: [523,659,784,1047],
+ tarjeta_amarilla: [660,660], tarjeta_roja: [440,330,220],
+ iniciar: [1900], iniciar_segundo_tiempo: [1900], iniciar_alargue_primer_tiempo: [1900], iniciar_alargue_segundo_tiempo: [1900],
+ fin_primer_tiempo: [1900,1900], fin_segundo_tiempo: [1900,1900], fin_alargue_primer_tiempo: [1900,1900], fin_alargue_segundo_tiempo: [1900,1900],
+ iniciar_penales: [440,660,880], penal_convertido: [660,880], penal_fallado: [440,294], partido_finalizado: [1900,1900,1900], campeon: [523,659,784,1047,784,1047], prueba: [523,784]
+ };
+ window.cmSonido = (datos) => {
+   if (!enabled || !ctx || ctx.state !== 'running') return;
+   const tipo = /es el campeón de/i.test(datos.mensaje || '') ? 'campeon' : datos.tipo;
+   const notes = patterns[tipo]; if (!notes) return;
+   try { notes.forEach((f,i) => { const t=ctx.currentTime+i*0.17; const o=ctx.createOscillator(), g=ctx.createGain(); o.type=f===1900?'sine':'triangle'; o.frequency.value=f; g.gain.setValueAtTime(0.001,t); g.gain.exponentialRampToValueAtTime(0.6,t+0.015); g.gain.exponentialRampToValueAtTime(0.001,t+0.14); o.connect(g); g.connect(master); o.start(t); o.stop(t+0.15); }); } catch (_) {}
+ };
+ b.addEventListener('click', async () => { enabled=!enabled; try { localStorage.setItem(key,enabled?'1':'0'); } catch (_) {} update(); if(enabled) { unlock(); if(ctx) { try { await ctx.resume(); window.cmSonido({tipo:'prueba'}); } catch (_) {} } } else if(master) master.gain.value=0; });
+ document.addEventListener('pointerdown', unlock); document.addEventListener('keydown', unlock); update();
 })();
 </script>
 </body>
