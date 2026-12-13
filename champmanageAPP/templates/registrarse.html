@@ -317,6 +317,7 @@
                             value="{{ request.POST.first_name|default:'' }}"
                         >
 
+                        {% for error in form.first_name.errors %}<p class="error-list">{{ error }}</p>{% endfor %}
                         {% if errores.first_name %}
                             <p class="error-list">{{ errores.first_name }}</p>
                         {% endif %}
@@ -340,6 +341,7 @@
                             value="{{ request.POST.last_name|default:'' }}"
                         >
 
+                        {% for error in form.last_name.errors %}<p class="error-list">{{ error }}</p>{% endfor %}
                         {% if errores.last_name %}
                             <p class="error-list">{{ errores.last_name }}</p>
                         {% endif %}
@@ -347,6 +349,16 @@
 
                 </div>
 
+                <div>
+                    <label for="rut" class="mb-2 block text-sm font-semibold text-slate-200">RUT</label>
+                    <input type="text" name="rut" id="rut" class="input-field" placeholder="12.345.678-5" maxlength="25" required value="{{ request.POST.rut|default:'' }}">
+                    {% for error in form.rut.errors %}<p class="error-list">{{ error }}</p>{% endfor %}
+                </div>
+                <div>
+                    <label for="telefono" class="mb-2 block text-sm font-semibold text-slate-200">Teléfono</label>
+                    <input type="tel" name="telefono" id="telefono" class="input-field" placeholder="+56 9 1234 5678" maxlength="25" required value="{{ request.POST.telefono|default:'' }}">
+                    {% for error in form.telefono.errors %}<p class="error-list">{{ error }}</p>{% endfor %}
+                </div>
                 <!-- Nombre de usuario -->
                 <div>
                     <label for="username"
@@ -410,7 +422,8 @@
                         Puedes utilizar un correo ficticio para tu cuenta. No enviaremos un correo de verificación.
                     </p>
 
-                    {% if errores.email %}
+                    {% for error in form.email.errors %}<p class="error-list">{{ error }}</p>{% endfor %}
+                        {% if errores.email %}
                         <p class="error-list">{{ errores.email }}</p>
                     {% endif %}
                 </div>

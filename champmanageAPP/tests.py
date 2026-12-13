@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
+    PerfilUsuario,
     Campeonato,
     Equipo,
     Jugador,
@@ -621,3 +622,35 @@ class PruebasChampmanager(TestCase):
         respuesta = self.client.get(reverse("campeonatos"), {"programacion": self.campeonato.pk})
         self.assertContains(respuesta, "Equipo local")
         self.assertNotContains(respuesta, reverse("configurar_partido", args=[self.partido.pk]))
+
+
+    def datos_registro(self, **cambios):
+        datos = dict(username="nuevo_delegado", first_name="Nombre", last_name="Apellido", email="nuevo@example.com", rut="12.345.678-5", telefono="+56 9 1234 5678", password1="ClaveSegura987!", password2="ClaveSegura987!")
+        datos.update(cambios)
+        return datos
+
+    def test_56_registro_delegado(self):
+        self.client.post(reverse("registrarse"), self.datos_registro())
+        usuario = User.objects.get(username="nuevo_delegado")
+        self.assertEqual(usuario.first_name, "Nombre")
+        self.assertFalse(usuario.is_staff)
+        self.assertEqual(usuario.perfil.rut, "12345678-5")
+        self.assertEqual(usuario.perfil.telefono, "+56912345678")
+
+    def test_57_rut_invalido(self):
+        self.client.post(reverse("registrarse"), self.datos_registro(rut="12345678-0"))
+        self.assertFalse(User.objects.filter(username="nuevo_delegado").exists())
+
+    def test_58_rut_duplicado(self):
+        PerfilUsuario.objects.create(usuario=self.delegado, rut="12345678-5")
+        self.client.post(reverse("registrarse"), self.datos_registro())
+        self.assertFalse(User.objects.filter(username="nuevo_delegado").exists())
+
+    def test_59_telefono_invalido(self):
+        self.client.post(reverse("registrarse"), self.datos_registro(telefono="123"))
+        self.assertFalse(User.objects.filter(username="nuevo_delegado").exists())
+
+    def test_60_datos_obligatorios(self):
+        for campo in ("rut", "telefono", "first_name", "last_name"):
+            self.client.post(reverse("registrarse"), self.datos_registro(**{campo: ""}))
+            self.assertFalse(User.objects.filter(username="nuevo_delegado").exists())

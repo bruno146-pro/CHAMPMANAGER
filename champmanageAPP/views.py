@@ -1,4 +1,5 @@
 
+import re
 from functools import wraps
 from urllib import request
 
@@ -33,6 +34,7 @@ from .models import (
     SolicitudCampeonato,
     Arbitro,
     Cancha,
+    PerfilUsuario,
 )
 
 User = get_user_model()
@@ -4005,88 +4007,73 @@ def iniciar_sesion(request):
 # AUTENTICACIÓN: REGISTRARSE
 # =========================================================
 
+def normalizar_rut(valor):
+    limpio = re.sub(r"[.\s-]", "", valor).upper()
+    if not re.fullmatch(r"[0-9]{7,8}[0-9K]", limpio):
+        raise ValidationError("Ingresa un RUT chileno válido.")
+    cuerpo, dv = limpio[:-1], limpio[-1]
+    cuerpo = str(int(cuerpo))
+    if len(cuerpo) < 7:
+        raise ValidationError("Ingresa un RUT chileno válido.")
+    suma = sum(int(n) * (2 + i % 6) for i, n in enumerate(reversed(cuerpo)))
+    esperado = "0123456789K"[(11 - suma % 11) % 11]
+    if dv != esperado:
+        raise ValidationError("El dígito verificador del RUT no es válido.")
+    return f"{cuerpo}-{dv}"
+
+
+class RegistroDelegadoForm(UserCreationForm):
+    first_name = forms.CharField(max_length=150, required=True)
+    last_name = forms.CharField(max_length=150, required=True)
+    email = forms.EmailField(max_length=254, required=True)
+    rut = forms.CharField(max_length=20, required=True)
+    telefono = forms.CharField(max_length=25, required=True)
+
+    def clean_email(self):
+        correo = self.cleaned_data["email"]
+        if User.objects.filter(email__iexact=correo).exists():
+            raise ValidationError("Este correo electrónico ya está registrado.")
+        return correo
+
+    def clean_rut(self):
+        rut = normalizar_rut(self.cleaned_data["rut"])
+        if PerfilUsuario.objects.filter(rut=rut).exists():
+            raise ValidationError("Este RUT ya está registrado.")
+        return rut
+
+    def clean_telefono(self):
+        numero = re.sub(r"[\s()-]", "", self.cleaned_data["telefono"])
+        if re.fullmatch(r"[2-9][0-9]{8}", numero):
+            numero = "+56" + numero
+        if not re.fullmatch(r"\+56[2-9][0-9]{8}", numero):
+            raise ValidationError("Ingresa un teléfono chileno válido, por ejemplo +56 9 1234 5678.")
+        return numero
+
+
 @never_cache
 def registrarse(request):
-    """Crea una cuenta nueva de delegado."""
-
     if request.user.is_authenticated:
-
-        if request.user.is_staff:
-            return redirect("indexadmin")
-
-        return redirect("index")
-
-    formulario = UserCreationForm(
-        request.POST or None
-    )
-
+        return redirect("indexadmin" if request.user.is_staff else "index")
+    formulario = RegistroDelegadoForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and formulario.is_valid():
-
-        correo = request.POST.get(
-            "email",
-            ""
-        ).strip()
-
-        if not correo:
-            messages.error(
-                request,
-                "Debes ingresar un correo electrónico."
-            )
-
-            return render(
-                request,
-                "registrarse.html",
-                {"form": formulario},
-            )
-
-        if User.objects.filter(
-            email__iexact=correo
-        ).exists():
-
-            messages.error(
-                request,
-                "Este correo electrónico ya está registrado."
-            )
-
-            return render(
-                request,
-                "registrarse.html",
-                {"form": formulario},
-            )
-
         try:
             with transaction.atomic():
-
                 usuario = formulario.save(commit=False)
-
-                usuario.email = correo
+                for campo in ("first_name", "last_name", "email"):
+                    setattr(usuario, campo, formulario.cleaned_data[campo])
                 usuario.is_staff = False
                 usuario.is_superuser = False
-                usuario.is_active = True
-
                 usuario.save()
-
+                PerfilUsuario.objects.update_or_create(usuario=usuario, defaults={
+                    "rol": "delegado", "rut": formulario.cleaned_data["rut"],
+                    "telefono": formulario.cleaned_data["telefono"],
+                })
             login(request, usuario)
-
-            messages.success(
-                request,
-                "Tu cuenta de delegado fue creada correctamente."
-            )
-
+            messages.success(request, "Tu cuenta de delegado fue creada correctamente.")
             return redirect("index")
-
         except IntegrityError:
-            messages.error(
-                request,
-                "No se pudo crear la cuenta. "
-                "Comprueba los datos e inténtalo nuevamente."
-            )
-
-    return render(
-        request,
-        "registrarse.html",
-        {"form": formulario},
-    )
+            messages.error(request, "No se pudo crear la cuenta. Comprueba que los datos no estén registrados.")
+    return render(request, "registrarse.html", {"form": formulario})
 
 
 # =========================================================

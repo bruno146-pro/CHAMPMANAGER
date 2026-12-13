@@ -535,6 +535,9 @@ class PerfilUsuario(models.Model):
         default="delegado"
     )
 
+    rut = models.CharField(max_length=10, unique=True, null=True, blank=True)
+    telefono = models.CharField(max_length=12, blank=True, default="")
+
     class Meta:
         db_table = "perfil_usuario"
 
