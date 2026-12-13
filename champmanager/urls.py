@@ -30,6 +30,7 @@ urlpatterns = [
     # PANEL PERSONALIZADO
     path("panel/", views.panel_admin, name="admin_panel"),
 
+    path("campeonatos/partidos/<int:pk>/configurar/", views.configurar_partido, name="configurar_partido"),
     # CAMPEONATOS
     path("campeonatos/", views.lista_campeonatos, name="campeonatos"),
     path("campeonatos/crear/", views.crear_campeonato, name="crear_campeonato"),
@@ -74,7 +75,7 @@ urlpatterns = [
 
     # PARTIDOS
     path("partidos/relojes/", views.relojes_partidos, name="relojes_partidos"),
-    path("partidos/<int:pk>/configurar/", views.configurar_partido, name="configurar_partido"),
+    path("partidos/<int:pk>/configurar/", views.configurar_partido, name="configurar_partido_legacy"),
     path("partidos/<int:pk>/acta/", views.descargar_acta_partido, name="descargar_acta_partido"),
     path("partidos/", views.lista_partidos, name="partidos"),
     path("partidos/crear/", views.crear_partido, name="crear_partido"),

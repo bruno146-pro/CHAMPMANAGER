@@ -11,6 +11,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Prefetch, Sum
 from django.forms import ValidationError, modelform_factory
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_GET
@@ -633,7 +634,19 @@ def lista_campeonatos(request):
             campeonato.equipos_copa = list(_equipos_copa(campeonato))
             campeonato.rondas_copa = _rondas_copa(campeonato) if campeonato.fixture_generado else []
 
+    seleccionado = request.GET.get("programacion", "")
+    torneo_programacion = next((c for c in campeonatos if str(c.pk) == seleccionado), None)
+    partidos_programacion = Partido.objects.none()
+    if torneo_programacion:
+        partidos_programacion = Partido.objects.filter(id_campeonato=torneo_programacion).select_related(
+            "equipo_local", "equipo_visitante", "arbitro", "cancha"
+        ).order_by("fecha", "hora", "pk")
+    pagina_programacion = Paginator(partidos_programacion, 6).get_page(request.GET.get("pagina_programacion"))
     contexto = {
+        "torneo_programacion": torneo_programacion,
+        "pagina_programacion": pagina_programacion,
+        "arbitros": Arbitro.objects.order_by("apellido", "nombre") if request.user.is_staff else [],
+        "canchas": Cancha.objects.order_by("nombre") if request.user.is_staff else [],
         "campeonatos": campeonatos,
         "equipos_delegado": equipos_delegado,
 
@@ -2044,6 +2057,8 @@ def editar_partido(request, pk):
     """Permite al administrador editar un partido."""
 
     partido = get_object_or_404(Partido, pk=pk)
+    if partido.id_campeonato.fixture_generado:
+        return redirect(f"{reverse('campeonatos')}?programacion={partido.id_campeonato_id}#programacion")
 
     contexto = {
         "partido": partido,
@@ -4644,21 +4659,22 @@ def editar_escudo(request, pk):
 def configurar_partido(request, pk):
     with transaction.atomic():
         partido = get_object_or_404(Partido.objects.select_for_update(), pk=pk)
+        destino = f"{reverse('campeonatos')}?programacion={partido.id_campeonato_id}#programacion"
         if partido.estado != "programado":
             messages.error(request, "Solo puedes configurar partidos programados.")
-            return redirect("partidos")
+            return redirect(destino)
         Formulario = modelform_factory(Partido, fields=["fecha", "hora", "arbitro", "cancha"])
         form = Formulario(request.POST, instance=partido)
         for campo in ("hora", "arbitro", "cancha"):
             form.fields[campo].required = True
         if not form.is_valid():
             messages.error(request, "Programación inválida: " + "; ".join(str(error) for errores in form.errors.values() for error in errores))
-            return redirect("partidos")
+            return redirect(destino)
         partido = form.save(commit=False)
         partido.save(update_fields=["fecha", "hora", "arbitro", "cancha"])
         _registrar_historial(request, "Partido", "Editar", "Programación actualizada: fecha, hora, árbitro y cancha.", partido)
     messages.success(request, "Programación guardada correctamente.")
-    return redirect("partidos")
+    return redirect(destino)
 
 
 @never_cache

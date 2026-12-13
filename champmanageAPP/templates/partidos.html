@@ -740,14 +740,7 @@
                                         <td class="px-5 py-4">
                                             <div class="flex items-center gap-2">
 
-                                                {% if partido.estado == "programado" %}<details class="rounded-lg border p-3 mt-2" id="configurar-{{ partido.pk }}"><summary class="cursor-pointer font-bold text-blue-700">Configurar partido</summary>
-<form method="post" action="{% url 'configurar_partido' partido.pk %}" class="space-y-2 mt-3">{% csrf_token %}
-<label class="block">Fecha<input class="field" type="date" name="fecha" value="{{ partido.fecha|date:'Y-m-d' }}" required></label>
-<label class="block">Hora<input class="field" type="time" name="hora" value="{{ partido.hora|time:'H:i' }}" required></label>
-<label class="block">Árbitro<select class="field" name="arbitro" required><option value="">Seleccionar árbitro</option>{% for arbitro in arbitros %}<option value="{{ arbitro.pk }}" {% if partido.arbitro_id == arbitro.pk %}selected{% endif %}>{{ arbitro }}</option>{% endfor %}</select></label>
-<label class="block">Cancha<select class="field" name="cancha" required><option value="">Seleccionar cancha</option>{% for cancha in canchas %}<option value="{{ cancha.pk }}" {% if partido.cancha_id == cancha.pk %}selected{% endif %}>{{ cancha }}</option>{% endfor %}</select></label>
-<button class="action-btn btn-blue w-full" type="submit">Guardar programación</button></form></details>{% endif %}
-{% if not partido.id_campeonato.fixture_generado %}                                                <a href="{% url 'editar_partido' partido.id_partido %}"
+                                                {% if not partido.id_campeonato.fixture_generado %}                                                <a href="{% url 'editar_partido' partido.id_partido %}"
                                                    class="action-btn btn-edit">
                                                     <i class="fa-solid fa-pen-to-square"></i> Editar
                                                 </a>{% endif %}
@@ -925,7 +918,7 @@
                                                     {% if partido.estado == "programado" %}
 
                                                         <p class="text-sm text-gray-500 mb-4">
-                                                            El encuentro está programado. Configura la hora, el árbitro y la cancha antes de iniciarlo.
+                                                            El encuentro está programado. Configura la hora, el árbitro y la cancha en Campeonatos antes de iniciarlo. <a class="font-bold text-blue-700 underline" href="{% url 'campeonatos' %}?programacion={{ partido.id_campeonato_id }}#programacion">Ir a programación</a>
                                                         </p>
 
                                                         <form method="post"

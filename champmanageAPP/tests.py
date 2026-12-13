@@ -589,3 +589,35 @@ class PruebasChampmanager(TestCase):
         self.client.post(reverse("asignar_jugador_destacado",args=[self.partido.pk]),{"jugador_destacado":""})
         self.partido.refresh_from_db()
         self.assertEqual(self.partido.jugador_destacado_id,self.jugador.pk)
+
+    def datos_programacion(self):
+        return {"fecha": (date.today()+timedelta(days=1)).isoformat(), "hora": "17:30", "arbitro": self.arbitro.pk, "cancha": self.cancha.pk}
+
+    def test_52_programacion_desde_campeonatos(self):
+        self.client.force_login(self.admin)
+        respuesta = self.client.post(reverse("configurar_partido", args=[self.partido.pk]), self.datos_programacion())
+        self.assertIn(reverse("campeonatos"), respuesta.url)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.hora, time(17,30))
+        self.assertEqual(self.partido.equipo_local_id, self.local.pk)
+
+    def test_53_delegado_no_configura(self):
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("configurar_partido", args=[self.partido.pk]), self.datos_programacion())
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.hora, time(15,0))
+
+    def test_54_no_configurar_partido_iniciado(self):
+        self.iniciar()
+        self.client.post(reverse("configurar_partido", args=[self.partido.pk]), self.datos_programacion())
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.hora, time(15,0))
+
+    def test_55_programacion_visible_en_campeonatos(self):
+        self.client.force_login(self.admin)
+        respuesta = self.client.get(reverse("campeonatos"), {"programacion": self.campeonato.pk})
+        self.assertContains(respuesta, reverse("configurar_partido", args=[self.partido.pk]))
+        self.client.force_login(self.delegado)
+        respuesta = self.client.get(reverse("campeonatos"), {"programacion": self.campeonato.pk})
+        self.assertContains(respuesta, "Equipo local")
+        self.assertNotContains(respuesta, reverse("configurar_partido", args=[self.partido.pk]))

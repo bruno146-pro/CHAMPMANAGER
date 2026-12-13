@@ -1178,7 +1178,7 @@
                                 <div class="flex justify-between gap-2 {% if encuentro.partido.equipo_clasificado_id == encuentro.partido.equipo_local_id %}font-bold text-green-700{% endif %}"><span><img src="{% url 'ver_escudo' encuentro.partido.equipo_local.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ encuentro.partido.equipo_local.nombre }}</span><span>{{ encuentro.partido.resultado_local }}</span></div>
                                 <div class="flex justify-between gap-2 border-t mt-2 pt-2 {% if encuentro.partido.equipo_clasificado_id == encuentro.partido.equipo_visitante_id %}font-bold text-green-700{% endif %}"><span><img src="{% url 'ver_escudo' encuentro.partido.equipo_visitante.pk %}" alt="" width="32" height="32" class="inline-block w-8 h-8 object-contain align-middle mr-2" loading="lazy">{{ encuentro.partido.equipo_visitante.nombre }}</span><span>{{ encuentro.partido.resultado_visitante }}</span></div>
                                 {% if encuentro.partido.penales_local != None %}<p class="text-xs mt-2">Penales: {{ encuentro.partido.penales_local }} - {{ encuentro.partido.penales_visitante }}</p>{% endif %}
-                                <p class="text-xs text-gray-500 mt-2">{{ encuentro.partido.get_estado_display }}</p>{% if user.is_staff and encuentro.partido.estado == "programado" %}<a class="text-xs font-bold text-blue-700" href="{% url 'partidos' %}">Configurar en Partidos</a>{% endif %}
+                                <p class="text-xs text-gray-500 mt-2">{{ encuentro.partido.get_estado_display }}</p>{% if user.is_staff and encuentro.partido.estado == "programado" %}<a class="text-xs font-bold text-blue-700" href="{% url 'campeonatos' %}?programacion={{ copa.pk }}#programacion">Configurar programación</a>{% endif %}
                                 {% else %}<p class="text-gray-500">Por definir</p><hr class="my-2"><p class="text-gray-500">Por definir</p>{% endif %}
                             </div>
                             {% endfor %}
@@ -1201,6 +1201,33 @@
                 {% endfor %}
             </section>
 
+<section class="panel p-5 space-y-4" id="programacion">
+<h2 class="text-xl font-bold"><i class="fa-solid fa-calendar-days text-red-600"></i> Programación de partidos</h2>
+<form method="get" action="{% url 'campeonatos' %}#programacion" class="flex flex-wrap gap-3 items-end">
+<label class="flex-1 min-w-0 text-sm font-semibold">Campeonato<select name="programacion" class="input-field" required><option value="">Seleccionar campeonato</option>{% for torneo in campeonatos %}<option value="{{ torneo.pk }}" {% if torneo.pk == torneo_programacion.pk %}selected{% endif %}>{{ torneo.nombre }} — {{ torneo.get_tipo_display }}</option>{% endfor %}</select></label><button class="btn-primary">Consultar partidos</button></form>
+{% if torneo_programacion %}
+<h3 class="font-bold">{{ torneo_programacion.nombre }}</h3>
+<div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+{% for partido in pagina_programacion %}
+<article class="border rounded-xl p-4 space-y-2">
+<p class="text-xs text-gray-500">{{ partido.get_ronda_display|default:"Partido" }} {% if partido.jornada %} · Jornada {{ partido.jornada }}{% endif %} · {{ partido.get_estado_display }}</p>
+<h4 class="font-bold">{{ partido.equipo_local.nombre }} vs. {{ partido.equipo_visitante.nombre }}</h4>
+<p class="text-sm">Fecha: {{ partido.fecha|date:"d/m/Y" }} · Hora: {{ partido.hora|time:"H:i"|default:"Por asignar" }}</p>
+<p class="text-sm">Árbitro: {{ partido.arbitro|default:"Por asignar" }} · Cancha: {{ partido.cancha|default:"Por asignar" }}</p>
+{% if not partido.hora or not partido.arbitro_id or not partido.cancha_id %}<p class="text-sm text-amber-700">Programación incompleta</p>{% endif %}
+{% if user.is_staff %}{% if partido.estado == "programado" %}<details class="rounded-lg border p-3 mt-2" id="configurar-{{ partido.pk }}"><summary class="cursor-pointer font-bold text-blue-700">Configurar partido</summary>
+<form method="post" action="{% url 'configurar_partido' partido.pk %}" class="space-y-2 mt-3">{% csrf_token %}
+<label class="block">Fecha<input class="input-field" type="date" name="fecha" value="{{ partido.fecha|date:'Y-m-d' }}" required></label>
+<label class="block">Hora<input class="input-field" type="time" name="hora" value="{{ partido.hora|time:'H:i' }}" required></label>
+<label class="block">Árbitro<select class="input-field" name="arbitro" required><option value="">Seleccionar árbitro</option>{% for arbitro in arbitros %}<option value="{{ arbitro.pk }}" {% if partido.arbitro_id == arbitro.pk %}selected{% endif %}>{{ arbitro }}</option>{% endfor %}</select></label>
+<label class="block">Cancha<select class="input-field" name="cancha" required><option value="">Seleccionar cancha</option>{% for cancha in canchas %}<option value="{{ cancha.pk }}" {% if partido.cancha_id == cancha.pk %}selected{% endif %}>{{ cancha }}</option>{% endfor %}</select></label>
+<button class="btn-primary w-full" type="submit">Guardar programación</button></form></details>{% endif %}{% endif %}
+</article>{% empty %}<p class="text-gray-500">Todavía no hay partidos generados para este campeonato.</p>{% endfor %}
+</div>
+<p class="text-sm text-gray-500">Mostrando {{ pagina_programacion.start_index }} a {{ pagina_programacion.end_index }} de {{ pagina_programacion.paginator.count }} partidos</p>
+<nav class="flex flex-wrap gap-3" aria-label="Paginación de programación">{% if pagina_programacion.has_previous %}<a class="btn-edit" href="?programacion={{ torneo_programacion.pk }}&amp;pagina_programacion={{ pagina_programacion.previous_page_number }}#programacion">Anterior</a>{% endif %}{% if pagina_programacion.has_next %}<a class="btn-edit" href="?programacion={{ torneo_programacion.pk }}&amp;pagina_programacion={{ pagina_programacion.next_page_number }}#programacion">Siguiente</a>{% endif %}</nav>
+{% endif %}
+</section>
             <!-- PIE DE PÁGINA -->
             <footer class="border-t border-gray-200 pt-6 pb-2">
 
