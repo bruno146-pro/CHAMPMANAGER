@@ -4335,3 +4335,34 @@ def partidos_publicos(request):
             "estadisticas": [{"jugador": str(e.id_jugador), "equipo": e.id_jugador.id_equipo.nombre, "goles": e.goles, "asistencias": e.asistencias} for e in partido.estadistica_set.all()],
         })
     return JsonResponse({"partidos": datos, "pagina": pagina.number, "paginas": pagina.paginator.num_pages, "total": pagina.paginator.count})
+
+
+@never_cache
+@require_GET
+def rankings_publicos(request):
+    campeonatos = Campeonato.objects.order_by('-fecha_inicio', '-pk')
+    opciones = list(campeonatos.values('id_campeonato', 'nombre', 'tipo'))
+    respuesta = {'campeonatos': opciones, 'campeonato': None}
+    if not opciones:
+        return JsonResponse(respuesta)
+    elegido = request.GET.get('campeonato') or str(opciones[0]['id_campeonato'])
+    if not elegido.isdecimal() or len(elegido) > 10:
+        return JsonResponse({'error': 'Campeonato inválido'}, status=400)
+    c = get_object_or_404(campeonatos, pk=int(elegido))
+    base = Estadistica.objects.filter(id_partido__id_campeonato=c, id_partido__estado='finalizado')
+    campos = ('id_jugador', 'id_jugador__nombre', 'id_jugador__apellido', 'id_jugador__id_equipo__nombre')
+    def ranking(campo):
+        filas = base.values(*campos).annotate(total=Sum(campo)).filter(total__gt=0).order_by('-total', 'id_jugador__apellido', 'id_jugador')
+        return [{'jugador': f"{f['id_jugador__nombre']} {f['id_jugador__apellido']}", 'equipo': f['id_jugador__id_equipo__nombre'], 'total': f['total']} for f in filas]
+    mvp = Partido.objects.filter(id_campeonato=c, estado='finalizado', jugador_destacado__isnull=False).values('jugador_destacado', 'jugador_destacado__nombre', 'jugador_destacado__apellido', 'jugador_destacado__id_equipo__nombre').annotate(total=Count('pk')).order_by('-total', 'jugador_destacado__apellido', 'jugador_destacado')
+    respuesta.update(campeonato=c.pk, tipo=c.tipo, goleadores=ranking('goles'), asistidores=ranking('asistencias'), mvp=[{'jugador': f"{f['jugador_destacado__nombre']} {f['jugador_destacado__apellido']}", 'equipo': f['jugador_destacado__id_equipo__nombre'], 'total': f['total']} for f in mvp], posiciones=[], rondas=[], campeon=c.campeon.nombre if c.campeon else None)
+    if c.tipo == 'liga':
+        respuesta['posiciones'] = [dict({k: f[k] for k in ('posicion','pj','pg','pe','pp','gf','gc','dg','pts')}, equipo=f['equipo'].nombre) for f in _obtener_tabla_posiciones(c, set())]
+    elif c.fixture_generado:
+        for ronda in _rondas_copa(c):
+            encuentros = []
+            for e in ronda['encuentros']:
+                p = e['partido']
+                encuentros.append({'numero': e['numero'], 'local': p.equipo_local.nombre if p else 'Por definir', 'visitante': p.equipo_visitante.nombre if p else 'Por definir', 'marcador': f'{p.resultado_local} - {p.resultado_visitante}' if p and p.estado != 'programado' else 'vs', 'penales': f'{p.penales_local} - {p.penales_visitante}' if p and p.penales_local is not None and p.penales_visitante is not None else None, 'clasificado': p.equipo_clasificado.nombre if p and p.equipo_clasificado else None})
+            respuesta['rondas'].append({'nombre': ronda['nombre'], 'encuentros': encuentros})
+    return JsonResponse(respuesta)
