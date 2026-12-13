@@ -480,3 +480,34 @@ class PruebasChampmanager(TestCase):
         self.assertEqual(estadistica.tarjetas_amarillas, 2)
         self.assertEqual(estadistica.tarjetas_rojas, 1)
         self.assertEqual(estadistica.goles, 1)
+
+
+    def test_40_roja_automatica_mismo_minuto(self):
+        self.iniciar()
+        self.accion_partido("tarjeta_amarilla", id_jugador=self.jugador.pk, minuto=5)
+        self.accion_partido("tarjeta_amarilla", id_jugador=self.jugador.pk, minuto=12)
+        eventos = EventoPartido.objects.filter(partido=self.partido, jugador=self.jugador)
+        self.assertEqual(list(eventos.filter(tipo="tarjeta_amarilla").values_list("minuto", flat=True)), [5, 12])
+        self.assertEqual(eventos.get(tipo="tarjeta_roja").minuto, 12)
+
+    def test_41_gol_sin_minuto_rechazado(self):
+        self.iniciar()
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.resultado_local, 0)
+        self.assertFalse(EventoPartido.objects.filter(partido=self.partido, tipo="gol_local").exists())
+
+    def test_42_tarjetas_sin_minuto_rechazadas(self):
+        self.iniciar()
+        for accion in ("tarjeta_amarilla", "tarjeta_roja"):
+            self.accion_partido(accion, id_jugador=self.jugador.pk, minuto="")
+            self.assertFalse(EventoPartido.objects.filter(partido=self.partido, tipo=accion).exists())
+
+    def test_43_no_duplica_sancion_tras_expulsion(self):
+        self.iniciar()
+        for minuto in (5, 12, 15):
+            self.accion_partido("tarjeta_amarilla", id_jugador=self.jugador.pk, minuto=minuto)
+        self.accion_partido("tarjeta_roja", id_jugador=self.jugador.pk, minuto=16)
+        estadistica = Estadistica.objects.get(id_partido=self.partido, id_jugador=self.jugador)
+        self.assertEqual((estadistica.tarjetas_amarillas, estadistica.tarjetas_rojas), (2, 1))
+        self.assertEqual(EventoPartido.objects.filter(partido=self.partido, tipo="tarjeta_roja").count(), 1)

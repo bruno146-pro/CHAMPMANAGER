@@ -1023,7 +1023,7 @@
                                                                            min="0"
                                                                            max="32767"
                                                                            class="field"
-                                                                           placeholder="Ej: 25">
+                                                                           required placeholder="Ingrese el minuto exacto">
                                                                 </div>
 
                                                                 <button type="submit" class="action-btn btn-green w-full">
@@ -1103,7 +1103,7 @@
                                                                            min="0"
                                                                            max="32767"
                                                                            class="field"
-                                                                           placeholder="Ej: 40">
+                                                                           required placeholder="Ingrese el minuto exacto">
                                                                 </div>
 
                                                                 <button type="submit" class="action-btn btn-blue w-full">
@@ -1168,7 +1168,7 @@
                                                                            min="0"
                                                                            max="32767"
                                                                            class="field"
-                                                                           placeholder="Ej: 55">
+                                                                           required placeholder="Ingrese el minuto exacto">
                                                                 </div>
 
                                                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2409,7 +2409,12 @@ function procesarActualizacion(datos) {
         actualizarEstado(partidoId, datos.estado);
     }
 
-    agregarEvento(partidoId, datos);
+    if (datos.roja_automatica) {
+        agregarEvento(partidoId, {...datos, mensaje: datos.mensaje_amarilla});
+        agregarEvento(partidoId, {...datos, tipo: 'tarjeta_roja', mensaje: datos.roja_automatica});
+    } else {
+        agregarEvento(partidoId, datos);
+    }
 
     // Notificación nativa si la pestaña está en segundo plano.
     enviarNotificacion(datos);
@@ -2584,7 +2589,7 @@ function iniciarConexiones() {
  };
  window.cmSonido = (datos) => {
    if (!enabled || !ctx || ctx.state !== 'running') return;
-   const tipo = /es el campeón de/i.test(datos.mensaje || '') ? 'campeon' : datos.tipo;
+   const tipo = /es el campeón de/i.test(datos.mensaje || '') ? 'campeon' : (datos.roja_automatica ? 'tarjeta_roja' : datos.tipo);
    const notes = patterns[tipo]; if (!notes) return;
    try { notes.forEach((f,i) => { const t=ctx.currentTime+i*0.17; const o=ctx.createOscillator(), g=ctx.createGain(); o.type=f===1900?'sine':'triangle'; o.frequency.value=f; g.gain.setValueAtTime(0.001,t); g.gain.exponentialRampToValueAtTime(0.6,t+0.015); g.gain.exponentialRampToValueAtTime(0.001,t+0.14); o.connect(g); g.connect(master); o.start(t); o.stop(t+0.15); }); } catch (_) {}
  };
@@ -2604,7 +2609,6 @@ function iniciarConexiones() {
  let texto=r.estado==='programado'?'':r.periodo==='penales'?'Penales':!r.limite?'Tiempo no disponible':fmt(Math.floor(total/60))+':'+fmt(total%60);
  if(r.limite&&s>r.limite&&r.periodo!=='penales')texto=Math.floor((r.base+r.limite)/60)+'+'+fmt(Math.floor((s-r.limite)/60))+':'+fmt((s-r.limite)%60);
  e.textContent=texto; if(texto&&r.estado==='descanso'&&r.periodo!=='penales')e.textContent+=' · Descanso';
- const fila=e.closest('tr.match-row'); if(fila&&r.estado==='en_juego'&&r.periodo!=='penales'&&r.limite){const detalle=document.querySelector('[data-cm-minutos="'+e.dataset.cmReloj+'"]'); if(detalle)detalle.querySelectorAll('input[name="minuto"]').forEach(i=>{i.placeholder='Sugerido: '+Math.ceil(total/60);});}
  }}
  async function sync(){if(ocupado)return;const ids=[...new Set(elementos().map(e=>e.dataset.cmReloj))];if(!ids.length)return;ocupado=true;try{const inicio=Date.now();const r=await fetch('{% url "relojes_partidos" %}?ids='+ids.join(','),{cache:'no-store'});if(!r.ok)return;const d=await r.json();desfase=Date.parse(d.ahora)-(inicio+Date.now())/2;datos=d.relojes;pintar();}catch(e){}finally{ocupado=false;}}
  window.cmActualizarReloj=sync;sync();setInterval(sync,5000);setInterval(pintar,250);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync();});

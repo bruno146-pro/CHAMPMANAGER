@@ -2248,8 +2248,9 @@ def gestionar_evento_partido(request, pk):
                     "minuto", ""
                 ).strip()
 
-                if not minuto_texto and partido.reloj_limite:
-                    minuto_texto = str(partido.reloj_minuto())
+                if not minuto_texto:
+                    messages.error(request, "Debes ingresar el minuto exacto del acontecimiento.")
+                    return redirect("partidos")
                 if minuto_texto:
                     try:
                         minuto = int(minuto_texto)
@@ -2398,8 +2399,9 @@ def gestionar_evento_partido(request, pk):
                     "minuto", ""
                 ).strip()
 
-                if not minuto_texto and partido.reloj_limite:
-                    minuto_texto = str(partido.reloj_minuto())
+                if not minuto_texto:
+                    messages.error(request, "Debes ingresar el minuto exacto del acontecimiento.")
+                    return redirect("partidos")
                 if minuto_texto:
                     try:
                         minuto = int(minuto_texto)
@@ -2458,6 +2460,17 @@ def gestionar_evento_partido(request, pk):
                 )
 
                 mensaje_notificacion = descripcion
+                if accion == "tarjeta_amarilla" and estadistica.tarjetas_amarillas == 2:
+                    descripcion_roja = (
+                        f"Tarjeta roja automática por doble amarilla para {jugador_nombre} "
+                        f"({jugador.id_equipo.nombre}) al minuto {minuto}'"
+                    )
+                    EventoPartido.objects.create(
+                        partido=partido, jugador=jugador, tipo="tarjeta_roja",
+                        minuto=minuto, descripcion=descripcion_roja
+                    )
+                    _registrar_historial(request, "Partido", "tarjeta_roja", descripcion_roja, partido)
+                    mensaje_notificacion += ". " + descripcion_roja
 
                 messages.success(request, mensaje_notificacion)
 
@@ -3220,6 +3233,9 @@ def gestionar_evento_partido(request, pk):
                     "jugador": jugador_nombre,
                     "asistente": asistente_nombre,
                 }
+                if accion == "tarjeta_amarilla" and estadistica.tarjetas_amarillas == 2:
+                    datos["roja_automatica"] = descripcion_roja
+                    datos["mensaje_amarilla"] = descripcion
 
                 print("========== ENVIANDO ACTUALIZACION ==========")
                 print("PARTIDO:", partido.pk)
