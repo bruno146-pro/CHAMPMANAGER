@@ -111,4 +111,7 @@ urlpatterns = [
         views.recursos_deportivos,
         name="recursos_deportivos"
     ),
+    path("reclamaciones/", views.reclamaciones, name="reclamaciones"),
+    path("reclamaciones/<int:pk>/resolver/", views.resolver_reclamacion, name="resolver_reclamacion"),
+    path("reclamaciones/evidencia/<int:pk>/", views.descargar_evidencia, name="descargar_evidencia"),
 ]

@@ -612,3 +612,21 @@ class EscudoEquipo(models.Model):
 
     class Meta:
         db_table = "escudo_equipo"
+
+
+class Reclamacion(models.Model):
+    usuario = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="reclamaciones")
+    titulo = models.CharField(max_length=150)
+    descripcion = models.TextField(max_length=5000)
+    estado = models.CharField(max_length=10, choices=[("pendiente", "Pendiente"), ("aceptada", "Aceptada"), ("rechazada", "Rechazada")], default="pendiente")
+    respuesta = models.TextField(max_length=5000, blank=True)
+    fecha = models.DateTimeField(auto_now_add=True)
+    resuelta = models.DateTimeField(null=True, blank=True)
+    resuelta_por = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="reclamaciones_resueltas")
+
+
+class EvidenciaReclamacion(models.Model):
+    reclamacion = models.ForeignKey(Reclamacion, on_delete=models.CASCADE, related_name="evidencias")
+    nombre = models.CharField(max_length=150)
+    contenido = models.BinaryField()
+    tipo = models.CharField(max_length=30)

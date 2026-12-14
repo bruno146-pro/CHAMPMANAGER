@@ -4691,3 +4691,91 @@ def configuracion(request):
             logout(request)
             return redirect('inicio_publico')
     return render(request, 'configuracion.html', {'form':form, 'clave':clave})
+
+
+from .models import Reclamacion, EvidenciaReclamacion
+from django.http import HttpResponse
+
+@login_required(login_url="login")
+@never_cache
+def reclamaciones(request):
+    if request.method == "POST":
+        if request.user.is_staff:
+            return HttpResponse(status=403)
+        titulo = request.POST.get("titulo", "").strip()
+        descripcion = request.POST.get("descripcion", "").strip()
+        adjuntos = request.FILES.getlist("evidencias")
+        try:
+            if not titulo or len(titulo)>150 or not descripcion or len(descripcion)>5000:
+                raise ValidationError("Completa el título y la descripción dentro de los límites indicados.")
+            if len(adjuntos)>3:
+                raise ValidationError("Máximo tres evidencias.")
+            preparados = []
+            for archivo in adjuntos:
+                if not archivo.size or archivo.size > 2*1024*1024:
+                    raise ValidationError("Cada evidencia debe pesar como máximo 2 MB.")
+                datos = archivo.read()
+                if archivo.name.lower().endswith(".pdf") and datos.startswith(b"%PDF-"):
+                    preparados.append((archivo.name[:150], datos, "application/pdf"))
+                else:
+                    from PIL import Image
+                    from io import BytesIO
+                    try:
+                        with Image.open(BytesIO(datos)) as imagen:
+                            if imagen.format not in ("PNG", "JPEG", "WEBP") or imagen.width*imagen.height>16000000:
+                                raise ValueError()
+                            imagen.thumbnail((1600,1600))
+                            salida = BytesIO()
+                            imagen.convert("RGB").save(salida, format="JPEG", quality=85)
+                        preparados.append((archivo.name[:140]+".jpg", salida.getvalue(), "image/jpeg"))
+                    except Exception:
+                        raise ValidationError("Solo se permiten imágenes válidas o archivos PDF.")
+            with transaction.atomic():
+                reclamo = Reclamacion.objects.create(usuario=request.user, titulo=titulo, descripcion=descripcion)
+                for nombre, datos, tipo in preparados:
+                    EvidenciaReclamacion.objects.create(reclamacion=reclamo, nombre=nombre, contenido=datos, tipo=tipo)
+                _registrar_historial(request, "Reclamaciones", "Crear", "Reclamación registrada", reclamo)
+            messages.success(request, "Reclamación enviada correctamente.")
+            return redirect("reclamaciones")
+        except ValidationError as error:
+            messages.error(request, error.messages[0])
+    registros = Reclamacion.objects.select_related("usuario").order_by("-fecha", "-pk").prefetch_related(Prefetch("evidencias", queryset=EvidenciaReclamacion.objects.defer("contenido")))
+    if not request.user.is_staff:
+        registros = registros.filter(usuario=request.user)
+    estado = request.GET.get("estado", "")
+    if estado in ("pendiente", "aceptada", "rechazada"):
+        registros = registros.filter(estado=estado)
+    return render(request, "reclamaciones.html", {"pagina": Paginator(registros, 6).get_page(request.GET.get("page")), "estado": estado, "titulo": request.POST.get("titulo", ""), "descripcion": request.POST.get("descripcion", "")})
+
+@admin_required
+@require_POST
+def resolver_reclamacion(request, pk):
+    estado = request.POST.get("estado")
+    respuesta = request.POST.get("respuesta", "").strip()
+    with transaction.atomic():
+        reclamo = get_object_or_404(Reclamacion.objects.select_for_update(), pk=pk)
+        if reclamo.estado != "pendiente" or estado not in ("aceptada", "rechazada") or not respuesta or len(respuesta)>5000:
+            messages.error(request, "La reclamación debe estar pendiente y la resolución requiere una respuesta válida.")
+        else:
+            reclamo.estado = estado
+            reclamo.respuesta = respuesta
+            reclamo.resuelta = timezone.now()
+            reclamo.resuelta_por = request.user
+            reclamo.save()
+            _registrar_historial(request, "Reclamaciones", "Resolver", estado, reclamo)
+            messages.success(request, "Resolución registrada.")
+    return redirect("reclamaciones")
+
+@login_required(login_url="login")
+@require_GET
+@never_cache
+def descargar_evidencia(request, pk):
+    evidencias = EvidenciaReclamacion.objects.all()
+    if not request.user.is_staff:
+        evidencias = evidencias.filter(reclamacion__usuario=request.user)
+    evidencia = get_object_or_404(evidencias, pk=pk)
+    from django.utils.http import content_disposition_header
+    respuesta = HttpResponse(bytes(evidencia.contenido), content_type="application/octet-stream")
+    respuesta["Content-Disposition"] = content_disposition_header(True, evidencia.nombre)
+    respuesta["X-Content-Type-Options"] = "nosniff"
+    return respuesta

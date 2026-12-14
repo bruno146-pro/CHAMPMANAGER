@@ -825,3 +825,56 @@ class PruebasChampmanager(TestCase):
         self.assertEqual(datos["posiciones"][0]["equipo"], self.local.nombre)
         self.assertEqual(datos["posiciones"][0]["pts"], 3)
         self.assertEqual(datos["posiciones"][0]["dg"], 2)
+
+
+    def test_85_reclamacion_crear(self):
+        from .models import Reclamacion
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("reclamaciones"), {"titulo":"Prueba", "descripcion":"Detalle"})
+        self.assertTrue(Reclamacion.objects.filter(usuario=self.delegado, estado="pendiente").exists())
+
+    def test_86_reclamacion_privacidad(self):
+        from .models import Reclamacion, EvidenciaReclamacion
+        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Privado123", descripcion="Detalle")
+        e = EvidenciaReclamacion.objects.create(reclamacion=r, nombre="prueba.pdf", contenido=b"%PDF-", tipo="application/pdf")
+        self.client.force_login(self.otro_delegado)
+        self.assertNotContains(self.client.get(reverse("reclamaciones")), "Privado123")
+        self.assertEqual(self.client.get(reverse("descargar_evidencia", args=[e.pk])).status_code,404)
+        self.client.force_login(self.delegado)
+        self.assertEqual(self.client.get(reverse("descargar_evidencia", args=[e.pk])).status_code,200)
+
+    def test_87_reclamacion_resolver(self):
+        from .models import Reclamacion
+        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        url = reverse("resolver_reclamacion", args=[r.pk])
+        self.client.force_login(self.delegado)
+        self.client.post(url, {"estado":"aceptada", "respuesta":"Motivo"})
+        r.refresh_from_db()
+        self.assertEqual(r.estado,"pendiente")
+        self.client.force_login(self.admin)
+        self.client.post(url, {"estado":"aceptada", "respuesta":""})
+        r.refresh_from_db()
+        self.assertEqual(r.estado,"pendiente")
+        self.client.post(url, {"estado":"aceptada", "respuesta":"Motivo"})
+        r.refresh_from_db()
+        self.assertEqual(r.estado,"aceptada")
+        self.client.post(url, {"estado":"rechazada", "respuesta":"Otro"})
+        r.refresh_from_db()
+        self.assertEqual(r.estado,"aceptada")
+
+    def test_88_reclamacion_adjunto_invalido(self):
+        from .models import Reclamacion
+        self.client.force_login(self.delegado)
+        self.client.post(reverse("reclamaciones"), {"titulo":"Prueba", "descripcion":"Detalle", "evidencias":SimpleUploadedFile("mal.exe", b"invalid")})
+        self.assertFalse(Reclamacion.objects.exists())
+
+    def test_89_reclamacion_adjunto_valido(self):
+        from .models import EvidenciaReclamacion
+        self.client.force_login(self.delegado)
+        salida = BytesIO()
+        Image.new("RGB", (10,10)).save(salida, format="PNG")
+        self.client.post(reverse("reclamaciones"), {"titulo":"Prueba", "descripcion":"Detalle", "evidencias":SimpleUploadedFile("foto.png", salida.getvalue())})
+        self.assertEqual(EvidenciaReclamacion.objects.count(),1)
+
+    def test_90_reclamacion_anonimo(self):
+        self.assertEqual(self.client.get(reverse("reclamaciones")).status_code,302)
