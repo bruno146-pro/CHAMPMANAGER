@@ -29,6 +29,18 @@ class Campeonato(models.Model):
         default="liga"
     )
 
+    MODALIDADES = [(0, "Sin reglamento configurado"), (5, "Fútbol 5"), (7, "Fútbol 7"), (11, "Fútbol 11")]
+    modalidad = models.PositiveSmallIntegerField(choices=MODALIDADES, default=0, blank=True)
+    minimo_jugadores = models.PositiveSmallIntegerField(default=0, blank=True)
+    diferencia_reglamentaria = models.PositiveSmallIntegerField(default=3, blank=True, validators=[MinValueValidator(1), MaxValueValidator(10)])
+
+    limite_sustituciones = models.PositiveSmallIntegerField(null=True, blank=True, default=None, validators=[MaxValueValidator(999)])
+    permitir_reingreso = models.BooleanField(null=True, blank=True, default=None)
+
+    @property
+    def reingreso_habilitado(self):
+        return self.modalidad != 11 if self.permitir_reingreso is None else self.permitir_reingreso
+
     minutos_tiempo = models.PositiveSmallIntegerField(default=45, validators=[MinValueValidator(1), MaxValueValidator(90)])
     minutos_alargue = models.PositiveSmallIntegerField(default=15, validators=[MinValueValidator(1), MaxValueValidator(45)])
 
@@ -300,6 +312,9 @@ class Partido(models.Model):
 
     es_vuelta = models.BooleanField(default=False)
 
+    alineacion = models.JSONField(default=dict, blank=True)
+    derrota_reglamentaria = models.JSONField(default=dict, blank=True)
+
     resultado_local = models.IntegerField(default=0)
 
     resultado_visitante = models.IntegerField(default=0)
@@ -415,6 +430,9 @@ class EventoPartido(models.Model):
 
     TIPOS_EVENTO = [
         ("iniciar", "Inicio del partido"),
+        ("sustitucion", "Sustitución"),
+        ("lesion", "Salida por lesión"),
+        ("derrota_reglamentaria", "Derrota reglamentaria"),
         ("gol_local", "Gol del equipo local"),
         ("gol_visitante", "Gol del equipo visitante"),
         ("tarjeta_amarilla", "Tarjeta amarilla"),

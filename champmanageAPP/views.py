@@ -116,6 +116,35 @@ class PartidoFormBase(forms.ModelForm):
             raise ValidationError("No puedes trasladar un partido de una llave generada.")
         return datos
 
+class CampeonatoReglamentoForm(forms.ModelForm):
+    def clean(self):
+        datos = super().clean()
+        modalidad = datos.get("modalidad")
+        minimo = datos.get("minimo_jugadores")
+        diferencia = datos.get("diferencia_reglamentaria")
+        if modalidad is None:
+            modalidad = self.instance.modalidad if self.instance.pk else 0
+        datos["modalidad"] = modalidad
+        if minimo is None:
+            minimo = {0: 0, 5: 3, 7: 5, 11: 7}.get(modalidad, 0)
+        if modalidad == 0:
+            minimo = 0
+        elif modalidad == 11 and minimo != 7:
+            self.add_error("minimo_jugadores", "Fútbol 11 exige un mínimo de siete jugadores.")
+        elif modalidad in (5, 7) and not 3 <= minimo <= modalidad:
+            self.add_error("minimo_jugadores", "El mínimo debe estar entre tres y la cantidad de titulares.")
+        datos["minimo_jugadores"] = minimo
+        datos["diferencia_reglamentaria"] = diferencia if diferencia is not None else 3
+        for campo in ("limite_sustituciones", "permitir_reingreso"):
+            if campo not in self.data:
+                datos[campo] = getattr(self.instance, campo)
+        if self.instance.pk and Partido.objects.filter(id_campeonato=self.instance).exclude(estado="programado").exists():
+            anterior = Campeonato.objects.get(pk=self.instance.pk)
+            if any(datos.get(campo) != getattr(anterior, campo) for campo in ("modalidad", "minimo_jugadores", "diferencia_reglamentaria", "limite_sustituciones", "permitir_reingreso")):
+                raise ValidationError("No puedes modificar el reglamento después de iniciar partidos.")
+        return datos
+
+
 def _guardar_modelo(
     request,
     modelo,
@@ -133,6 +162,8 @@ def _guardar_modelo(
             form=PartidoFormBase,
             fields=campos,
         )
+    elif modelo is Campeonato:
+        Formulario = modelform_factory(modelo, form=CampeonatoReglamentoForm, fields=campos)
     else:
         Formulario = modelform_factory(
             modelo,
@@ -998,6 +1029,11 @@ def crear_campeonato(request):
             "estado",
             "tipo",
             "cantidad_equipos",
+            "modalidad",
+            "minimo_jugadores",
+            "diferencia_reglamentaria",
+            "limite_sustituciones",
+            "permitir_reingreso",
             "minutos_tiempo",
             "minutos_alargue",
         ],
@@ -1288,6 +1324,7 @@ def editar_campeonato(request, pk):
 
     Formulario = modelform_factory(
         Campeonato,
+        form=CampeonatoReglamentoForm,
         fields=[
             "nombre",
             "fecha_inicio",
@@ -1295,6 +1332,11 @@ def editar_campeonato(request, pk):
             "estado",
             "tipo",
             "cantidad_equipos",
+            "modalidad",
+            "minimo_jugadores",
+            "diferencia_reglamentaria",
+            "limite_sustituciones",
+            "permitir_reingreso",
             "minutos_tiempo",
             "minutos_alargue",
         ]
@@ -1760,6 +1802,11 @@ def eliminar_jugador(request, pk):
 # PARTIDOS
 # =========================================================
 
+def _en_cancha(partido, jugador):
+    return (not partido.id_campeonato.modalidad or
+            jugador.pk in partido.alineacion.get(str(jugador.id_equipo_id), {}).get("activos", []))
+
+
 def _jugador_expulsado(partido, jugador):
     return Estadistica.objects.filter(id_partido=partido, id_jugador=jugador).filter(
         Q(tarjetas_rojas__gt=0) | Q(tarjetas_amarillas__gte=2)
@@ -1860,6 +1907,19 @@ def lista_partidos(request):
         expulsados.update(e.jugador_id for e in partido.eventos.all() if e.tipo == "tarjeta_roja")
         partido.jugadores_local_habilitados = [j for j in partido.equipo_local.jugador_set.all() if j.pk not in expulsados]
         partido.jugadores_visitante_habilitados = [j for j in partido.equipo_visitante.jugador_set.all() if j.pk not in expulsados]
+
+        partido.alineaciones_ui = []
+        if partido.id_campeonato.modalidad:
+            for equipo in (partido.equipo_local, partido.equipo_visitante):
+                datos = partido.alineacion.get(str(equipo.pk), {})
+                plantilla = list(equipo.jugador_set.all())
+                activos = [j for j in plantilla if j.pk in datos.get("activos", []) and j.pk not in expulsados]
+                suplentes = [j for j in plantilla if j.pk in datos.get("suplentes", []) and j.pk not in expulsados]
+                usados = datos.get("cambios", 0)
+                limite = partido.id_campeonato.limite_sustituciones
+                partido.alineaciones_ui.append(dict(equipo=equipo, plantilla=plantilla, activos=activos, suplentes=suplentes, usados=usados, restantes=None if limite is None else max(0, limite-usados), puede_cambiar=bool(activos and suplentes and (limite is None or usados < limite))))
+            partido.jugadores_local_habilitados = partido.alineaciones_ui[0]["activos"]
+            partido.jugadores_visitante_habilitados = partido.alineaciones_ui[1]["activos"]
 
         # Preparar historial y siguiente equipo de la tanda de penales
         partido.lanzamientos_penales_lista = list(
@@ -1982,6 +2042,9 @@ def editar_partido(request, pk):
     """Permite al administrador editar un partido."""
 
     partido = get_object_or_404(Partido, pk=pk)
+    if partido.derrota_reglamentaria:
+        messages.error(request, "No puedes editar un resultado reglamentario.")
+        return redirect("partidos")
     if partido.id_campeonato.fixture_generado:
         return redirect(f"{reverse('campeonatos')}?programacion={partido.id_campeonato_id}#programacion")
 
@@ -2059,6 +2122,28 @@ def eliminar_partido(request, pk):
 # =========================================================
 
 
+
+def _derrota_por_minimo(request, partido, jugador, activos, minuto, causa):
+    local_pierde = jugador.id_equipo_id == partido.equipo_local_id
+    real_local, real_visita = partido.resultado_local, partido.resultado_visitante
+    diferencia = partido.id_campeonato.diferencia_reglamentaria
+    ventaja = real_visita - real_local if local_pierde else real_local - real_visita
+    if ventaja < diferencia:
+        partido.resultado_local = 0 if local_pierde else diferencia
+        partido.resultado_visitante = diferencia if local_pierde else 0
+    partido.derrota_reglamentaria = {
+        "equipo_id": jugador.id_equipo_id, "equipo": jugador.id_equipo.nombre,
+        "real_local": real_local, "real_visitante": real_visita,
+        "minuto": minuto, "jugadores": len(activos),
+        "minimo": partido.id_campeonato.minimo_jugadores, "causa": causa,
+    }
+    partido.estado = "descanso"
+    partido.save(update_fields=["derrota_reglamentaria", "resultado_local", "resultado_visitante", "estado"])
+    motivo = f"Derrota reglamentaria: {jugador.id_equipo.nombre} queda con {len(activos)} jugadores."
+    EventoPartido.objects.create(partido=partido, tipo="derrota_reglamentaria", minuto=minuto, descripcion=motivo)
+    _registrar_historial(request, "Partido", "derrota_reglamentaria", motivo, partido)
+    return motivo + " Selecciona el MVP para finalizar."
+
 @admin_required
 @require_POST
 def gestionar_evento_partido(request, pk):
@@ -2085,6 +2170,10 @@ def gestionar_evento_partido(request, pk):
                 pk=pk
             )
 
+            if partido.derrota_reglamentaria and accion != "partido_finalizado":
+                messages.error(request, "Encuentro detenido por derrota reglamentaria. Selecciona el MVP y finaliza.")
+                return redirect("partidos")
+
             # =========================================
             # INICIAR PARTIDO
             # =========================================
@@ -2101,6 +2190,25 @@ def gestionar_evento_partido(request, pk):
                 if partido.hora is None or not partido.arbitro_id or not partido.cancha_id:
                     messages.error(request, "Configura la hora, el árbitro y la cancha antes de iniciar el partido.")
                     return redirect("partidos")
+
+                if partido.id_campeonato.modalidad:
+                    alineacion = {}
+                    for equipo in (partido.equipo_local, partido.equipo_visitante):
+                        validos = set(equipo.jugador_set.values_list("pk", flat=True))
+                        try:
+                            titulares = [int(x) for x in request.POST.getlist(f"titulares_{equipo.pk}")]
+                            suplentes = [int(x) for x in request.POST.getlist(f"suplentes_{equipo.pk}")]
+                        except ValueError:
+                            messages.error(request, "Alineación inválida.")
+                            return redirect("partidos")
+                        todos = titulares + suplentes
+                        if (len(set(todos)) != len(todos) or not set(todos) <= validos or
+                            not partido.id_campeonato.minimo_jugadores <= len(titulares) <= partido.id_campeonato.modalidad):
+                            messages.error(request, "Revisa los titulares, suplentes y mínimo de jugadores de ambos equipos.")
+                            return redirect("partidos")
+                        alineacion[str(equipo.pk)] = {"activos": titulares, "suplentes": suplentes, "cambios": 0, "titulares_iniciales": list(titulares), "suplentes_iniciales": list(suplentes)}
+                    partido.alineacion = alineacion
+                    partido.save(update_fields=["alineacion"])
 
                 partido.estado = "en_juego"
                 partido.periodo = "primer_tiempo"
@@ -2122,6 +2230,79 @@ def gestionar_evento_partido(request, pk):
             # =========================================
             # REGISTRAR GOLES Y ASISTENCIAS
             # =========================================
+
+            elif accion == "lesion":
+                if not partido.id_campeonato.modalidad or partido.estado != "en_juego" or partido.periodo == "penales":
+                    messages.error(request, "Salida por lesión no permitida.")
+                    return redirect("partidos")
+                try:
+                    sale = int(request.POST.get("sale", ""))
+                    entra = int(request.POST.get("entra") or 0)
+                except ValueError:
+                    messages.error(request, "Selecciona jugadores válidos.")
+                    return redirect("partidos")
+                jugador = Jugador.objects.filter(pk=sale, id_equipo_id__in=[partido.equipo_local_id, partido.equipo_visitante_id]).first()
+                datos = partido.alineacion.get(str(jugador.id_equipo_id), {}) if jugador else {}
+                activos = datos.get("activos", [])
+                if sale not in activos or _jugador_expulsado(partido, jugador):
+                    messages.error(request, "El jugador debe estar en cancha.")
+                    return redirect("partidos")
+                limite = partido.id_campeonato.limite_sustituciones
+                reemplazo = None
+                if entra:
+                    reemplazo = Jugador.objects.filter(pk=entra, id_equipo_id=jugador.id_equipo_id).first()
+                    if entra not in datos.get("suplentes", []) or not reemplazo or _jugador_expulsado(partido, reemplazo) or (limite is not None and datos.get("cambios", 0) >= limite):
+                        messages.error(request, "Reemplazo no habilitado.")
+                        return redirect("partidos")
+                activos.remove(sale)
+                datos.setdefault("lesionados", []).append(sale)
+                minuto = partido.reloj_minuto()
+                mensaje_notificacion = f"Salida por lesión: {jugador}."
+                if reemplazo:
+                    activos.append(entra)
+                    datos["suplentes"].remove(entra)
+                    datos["cambios"] = datos.get("cambios", 0) + 1
+                    mensaje_notificacion += f" Entra {reemplazo}."
+                partido.save(update_fields=["alineacion"])
+                EventoPartido.objects.create(partido=partido, jugador=jugador, tipo="lesion", minuto=minuto, descripcion=mensaje_notificacion[:255])
+                if len(activos) < partido.id_campeonato.minimo_jugadores:
+                    mensaje_notificacion += " " + _derrota_por_minimo(request, partido, jugador, activos, minuto, "lesion")
+                messages.success(request, mensaje_notificacion)
+
+            elif accion == "sustitucion":
+                if not partido.id_campeonato.modalidad or partido.estado != "en_juego" or partido.periodo == "penales":
+                    messages.error(request, "Sustitución no permitida.")
+                    return redirect("partidos")
+                try:
+                    sale, entra = int(request.POST.get("sale", "")), int(request.POST.get("entra", ""))
+                except ValueError:
+                    messages.error(request, "Selecciona ambos jugadores.")
+                    return redirect("partidos")
+                for equipo_id in (partido.equipo_local_id, partido.equipo_visitante_id):
+                    datos = partido.alineacion.get(str(equipo_id), {})
+                    if sale in datos.get("activos", []) and entra in datos.get("suplentes", []):
+                        limite = partido.id_campeonato.limite_sustituciones
+                        if limite is not None and datos.get("cambios", 0) >= limite:
+                            messages.error(request, "El equipo agotó sus sustituciones permitidas.")
+                            return redirect("partidos")
+                        saliente = Jugador.objects.filter(pk=sale, id_equipo_id=equipo_id).first()
+                        entrante = Jugador.objects.filter(pk=entra, id_equipo_id=equipo_id).first()
+                        if saliente and entrante and not _jugador_expulsado(partido, saliente) and not _jugador_expulsado(partido, entrante):
+                            datos["activos"].remove(sale)
+                            datos["activos"].append(entra)
+                            datos["suplentes"].remove(entra)
+                            if partido.id_campeonato.reingreso_habilitado:
+                                datos["suplentes"].append(sale)
+                            datos["cambios"] = datos.get("cambios", 0) + 1
+                            partido.save(update_fields=["alineacion"])
+                            minuto = partido.reloj_minuto()
+                            mensaje_notificacion = f"Sustitución: sale {saliente}, entra {entrante}."[:255]
+                            EventoPartido.objects.create(partido=partido, tipo="sustitucion", descripcion=mensaje_notificacion, minuto=minuto)
+                            messages.success(request, mensaje_notificacion)
+                            break
+                if not mensaje_notificacion:
+                    messages.error(request, "Los jugadores no están habilitados para esta sustitución.")
+                    return redirect("partidos")
 
             elif accion in ("gol_local", "gol_visitante"):
 
@@ -2163,8 +2344,8 @@ def gestionar_evento_partido(request, pk):
                     )
                     return redirect("partidos")
 
-                if _jugador_expulsado(partido, jugador):
-                    messages.error(request, "El jugador está expulsado y no puede marcar goles.")
+                if _jugador_expulsado(partido, jugador) or not _en_cancha(partido, jugador):
+                    messages.error(request, "El jugador no está habilitado en cancha.")
                     return redirect("partidos")
 
                 # VALIDAR ASISTENTE
@@ -2189,7 +2370,7 @@ def gestionar_evento_partido(request, pk):
                         )
                         return redirect("partidos")
 
-                    if _jugador_expulsado(partido, asistente):
+                    if _jugador_expulsado(partido, asistente) or not _en_cancha(partido, asistente):
                         messages.error(request, "El asistente está expulsado.")
                         return redirect("partidos")
 
@@ -2432,6 +2613,17 @@ def gestionar_evento_partido(request, pk):
                     _registrar_historial(request, "Partido", "tarjeta_roja", descripcion_roja, partido)
                     mensaje_notificacion += ". " + descripcion_roja
 
+                if partido.id_campeonato.modalidad and estadistica.tarjetas_rojas:
+                    alineacion = partido.alineacion.get(str(jugador.id_equipo_id), {})
+                    activos = alineacion.get("activos", [])
+                    estaba_en_cancha = jugador.pk in activos
+                    if estaba_en_cancha:
+                        activos.remove(jugador.pk)
+                    if jugador.pk in alineacion.get("suplentes", []):
+                        alineacion["suplentes"].remove(jugador.pk)
+                    partido.save(update_fields=["alineacion"])
+                    if estaba_en_cancha and len(activos) < partido.id_campeonato.minimo_jugadores:
+                        mensaje_notificacion += ". " + _derrota_por_minimo(request, partido, jugador, activos, minuto, "expulsion")
                 messages.success(request, mensaje_notificacion)
 
             # =========================================
@@ -2736,7 +2928,7 @@ def gestionar_evento_partido(request, pk):
                     Q(tarjetas_rojas__gt=0) | Q(tarjetas_amarillas__gte=2)
                 ).values_list("id_jugador_id", flat=True))
                 expulsados.update(EventoPartido.objects.filter(partido=partido, tipo="tarjeta_roja").values_list("jugador_id", flat=True))
-                jugadores = list(Jugador.objects.filter(id_equipo_id=equipo_id).exclude(pk__in=expulsados))
+                jugadores = [j for j in Jugador.objects.filter(id_equipo_id=equipo_id).exclude(pk__in=expulsados) if _en_cancha(partido, j)]
                 disponibles, _, _ = _rotacion_penales(jugadores, lanzamientos, equipo_id)
                 if jugador.pk not in {j.pk for j in disponibles}:
                     messages.error(request, "Este jugador ya lanzó. Deben ejecutar los demás jugadores habilitados antes de repetir.")
@@ -2863,7 +3055,7 @@ def gestionar_evento_partido(request, pk):
             elif accion == "partido_finalizado":
 
                 penales_resueltos = partido.periodo == "penales" and partido.equipo_clasificado_id in (partido.equipo_local_id, partido.equipo_visitante_id)
-                if partido.estado != "descanso" or (partido.periodo not in ("segundo_tiempo", "alargue_segundo_tiempo") and not penales_resueltos):
+                if partido.estado != "descanso" or (partido.periodo not in ("segundo_tiempo", "alargue_segundo_tiempo") and not penales_resueltos and not partido.derrota_reglamentaria):
                     messages.error(request, "No corresponde finalizar el partido en este momento.")
                     return redirect("partidos")
                 if not Jugador.objects.filter(pk=partido.jugador_destacado_id, id_equipo_id__in=[partido.equipo_local_id, partido.equipo_visitante_id]).exists():
@@ -3130,7 +3322,7 @@ def gestionar_evento_partido(request, pk):
                 partido.reloj_segundos = 0
                 partido.reloj_inicio = timezone.now()
                 partido.save(update_fields=["reloj_tiempo", "reloj_alargue", "reloj_base", "reloj_limite", "reloj_segundos", "reloj_inicio"])
-            elif accion in finales or partido.estado == "finalizado":
+            elif accion in finales or partido.estado == "finalizado" or partido.derrota_reglamentaria:
                 if partido.reloj_inicio:
                     partido.reloj_segundos += max(0, int((timezone.now() - partido.reloj_inicio).total_seconds()))
                     partido.reloj_inicio = None
@@ -3155,6 +3347,7 @@ def gestionar_evento_partido(request, pk):
                     "estado": partido.estado,
                     "periodo": partido.periodo,
                     "reloj": partido.reloj_datos(),
+                    "derrota_reglamentaria": partido.derrota_reglamentaria,
                     "minuto": minuto,
                     "jugador": jugador_nombre,
                     "asistente": asistente_nombre,
@@ -4329,13 +4522,33 @@ def partidos_publicos(request):
     qs = Partido.objects.filter(estado__in=estados[estado]).select_related(
         "id_campeonato", "equipo_local", "equipo_visitante", "jugador_destacado", "cancha"
     ).prefetch_related(
-        Prefetch("eventos", queryset=EventoPartido.objects.filter(tipo__in=["gol_local", "gol_visitante"]).order_by("fecha_hora", "pk")),
+        Prefetch("eventos", queryset=EventoPartido.objects.filter(tipo__in=["gol_local", "gol_visitante", "sustitucion", "lesion", "tarjeta_amarilla", "tarjeta_roja", "derrota_reglamentaria"]).order_by("fecha_hora", "pk")),
         Prefetch("estadistica_set", queryset=Estadistica.objects.filter(Q(goles__gt=0) | Q(asistencias__gt=0)).select_related("id_jugador", "id_jugador__id_equipo").order_by("-goles", "-asistencias", "pk"))
     ).order_by(*(["fecha", "hora", "pk"] if estado == "proximos" else ["-fecha", "-hora", "-pk"]))
     pagina = Paginator(qs, 6).get_page(request.GET.get("pagina", 1))
     datos = []
-    for partido in pagina:
+    partidos = list(pagina)
+    claves = ("titulares_iniciales", "suplentes_iniciales", "activos", "suplentes", "lesionados")
+    ids = {pk for partido in partidos for grupo in partido.alineacion.values()
+           for clave in claves for pk in grupo.get(clave, [])}
+    nombres = {j.pk: str(j) for j in Jugador.objects.filter(pk__in=ids).only("nombre", "apellido")}
+    for partido in partidos:
+        alineaciones = []
+        for equipo in (partido.equipo_local, partido.equipo_visitante):
+            grupo = partido.alineacion.get(str(equipo.pk), {})
+            if not grupo:
+                continue
+            alineaciones.append({"equipo": equipo.nombre, "cambios": grupo.get("cambios", 0),
+                "inicial_disponible": "titulares_iniciales" in grupo,
+                **{clave: [nombres.get(pk, "Jugador sin registro") for pk in grupo.get(clave, [])] for clave in claves}})
+        derrota = partido.derrota_reglamentaria
         datos.append({
+            "modalidad": partido.id_campeonato.get_modalidad_display() if partido.id_campeonato.modalidad else None,
+            "minimo": partido.id_campeonato.minimo_jugadores,
+            "limite_sustituciones": partido.id_campeonato.limite_sustituciones,
+            "alineaciones": alineaciones,
+            "derrota_reglamentaria": {k: derrota.get(k) for k in ("equipo", "causa", "minuto", "jugadores", "minimo", "real_local", "real_visitante")} if derrota else None,
+            "eventos_deportivos": [{"tipo": e.get_tipo_display(), "descripcion": e.descripcion, "minuto": e.minuto} for e in partido.eventos.all() if e.tipo not in ("gol_local", "gol_visitante")],
             "id": partido.pk, "campeonato": partido.id_campeonato.nombre,
             "local": partido.equipo_local.nombre, "visitante": partido.equipo_visitante.nombre,
             "escudo_local": reverse("ver_escudo", args=[partido.equipo_local_id]), "escudo_visitante": reverse("ver_escudo", args=[partido.equipo_visitante_id]),
@@ -4344,7 +4557,7 @@ def partidos_publicos(request):
             "reloj": partido.reloj_datos(), "periodo": partido.get_periodo_display(), "resultado_local": partido.resultado_local, "resultado_visitante": partido.resultado_visitante,
             "penales_local": partido.penales_local, "penales_visitante": partido.penales_visitante,
             "mvp": str(partido.jugador_destacado) if partido.jugador_destacado else None,
-            "goles": [{"descripcion": e.descripcion, "minuto": e.minuto} for e in partido.eventos.all()],
+            "goles": [{"descripcion": e.descripcion, "minuto": e.minuto} for e in partido.eventos.all() if e.tipo in ("gol_local", "gol_visitante")],
             "estadisticas": [{"jugador": str(e.id_jugador), "equipo": e.id_jugador.id_equipo.nombre, "goles": e.goles, "asistencias": e.asistencias} for e in partido.estadistica_set.all()],
         })
     return JsonResponse({"partidos": datos, "pagina": pagina.number, "paginas": pagina.paginator.num_pages, "total": pagina.paginator.count})
@@ -4445,6 +4658,35 @@ def descargar_acta_partido(request, pk):
                   f"Cancha: {partido.cancha or 'Sin asignar'}", f"Árbitro: {partido.arbitro or 'Sin asignar'}",
                   f"Resultado: {ganador or 'Empate'}", f"MVP: {partido.jugador_destacado or 'Sin asignar'}"]:
         story.append(p(texto))
+    if partido.derrota_reglamentaria:
+        d = partido.derrota_reglamentaria
+        causa = {"expulsion": "Expulsión", "lesion": "Lesión"}.get(d.get("causa"), "Inferioridad numérica")
+        story.append(p("Derrota reglamentaria", "Heading2"))
+        for texto in (
+            f"Equipo afectado: {d.get('equipo', 'Sin registro')}",
+            f"Causa: {causa} | Minuto: {d.get('minuto', '-')}",
+            f"Jugadores disponibles: {d.get('jugadores', '-')} | Mínimo: {d.get('minimo', '-')}",
+            f"Marcador real: {d.get('real_local', '-')} - {d.get('real_visitante', '-')}",
+            f"Marcador oficial: {partido.resultado_local} - {partido.resultado_visitante}",
+            "El resultado oficial se utiliza para la clasificación. Los goles administrativos no se asignan a jugadores.",
+        ):
+            story.append(p(texto))
+    if partido.alineacion:
+        story.append(p(f"Modalidad: {partido.id_campeonato.get_modalidad_display()} | Mínimo: {partido.id_campeonato.minimo_jugadores}"))
+        for equipo in (partido.equipo_local, partido.equipo_visitante):
+            datos = partido.alineacion.get(str(equipo.pk), {})
+            if not datos:
+                continue
+            story.append(p(f"Sustituciones realizadas por {equipo}: {datos.get('cambios', 0)}"))
+            grupos = [("Titular inicial", "titulares_iniciales"), ("Suplente inicial", "suplentes_iniciales"),
+                      ("En cancha al cierre", "activos"), ("Suplente disponible al cierre", "suplentes"), ("Salida por lesión", "lesionados")]
+            ids = {pk for _, clave in grupos for pk in datos.get(clave, [])}
+            jugadores = Jugador.objects.in_bulk(ids)
+            filas = [[etiqueta, str(jugadores[pk]) if pk in jugadores else f"Jugador #{pk} (sin registro actual)"]
+                     for etiqueta, clave in grupos for pk in datos.get(clave, [])]
+            if "titulares_iniciales" not in datos:
+                story.append(p("No se conservó la alineación inicial de este encuentro; se muestra el registro disponible al cierre."))
+            tabla(f"Alineación: {equipo}", ["Registro", "Jugador"], filas, [180, 323])
     tabla("Estadísticas individuales", ["Jugador", "Equipo", "G", "A", "TA", "TR"],
           [[s.id_jugador, s.id_jugador.id_equipo, s.goles, s.asistencias, s.tarjetas_amarillas, s.tarjetas_rojas]
            for s in Estadistica.objects.filter(id_partido=partido).select_related("id_jugador__id_equipo").order_by("id_jugador__id_equipo__nombre", "id_jugador__apellido")], [155, 168, 45, 45, 45, 45])

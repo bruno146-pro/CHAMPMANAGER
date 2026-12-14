@@ -754,7 +754,7 @@
                                                 </p>
 
                                                 <p class="text-xs text-gray-400 mt-1">
-                                                    ID: {{ campeonato.id_campeonato }}
+                                                    ID: {{ campeonato.id_campeonato }} · {{ campeonato.get_modalidad_display }}{% if campeonato.modalidad %} · Mínimo: {{ campeonato.minimo_jugadores }} · Cambios: {{ campeonato.limite_sustituciones|default_if_none:"Ilimitados" }} · Reingreso: {{ campeonato.reingreso_habilitado|yesno:"Sí,No" }}{% endif %}
                                                 </p>
 
                                                 {% if campeonato.campeon %}

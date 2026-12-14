@@ -931,3 +931,296 @@ class PruebasChampmanager(TestCase):
         cliente.force_login(self.delegado)
         self.assertEqual(cliente.post(url).status_code, 403)
         self.assertTrue(Reclamacion.objects.filter(pk=r.pk).exists())
+
+    def test_96_modalidad_reglamento(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("crear_campeonato"), dict(nombre="Fútbol siete", tipo="liga", cantidad_equipos=4, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=90), estado="planificación", minutos_tiempo=25, minutos_alargue=5, modalidad=7, minimo_jugadores=5, diferencia_reglamentaria=3))
+        torneo = Campeonato.objects.get(nombre="Fútbol siete")
+        self.assertEqual((torneo.modalidad, torneo.minimo_jugadores), (7, 5))
+
+    def test_97_minimo_invalido_futbol_once(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("crear_campeonato"), dict(nombre="Inválido", tipo="liga", cantidad_equipos=4, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=90), estado="planificación", minutos_tiempo=45, minutos_alargue=15, modalidad=11, minimo_jugadores=5, diferencia_reglamentaria=3))
+        self.assertFalse(Campeonato.objects.filter(nombre="Inválido").exists())
+
+    def test_98_campeonato_anterior_sin_reglamento(self):
+        self.assertEqual(self.campeonato.modalidad, 0)
+        self.assertEqual(self.campeonato.minimo_jugadores, 0)
+
+
+    def preparar_alineacion(self):
+        self.campeonato.modalidad = 5
+        self.campeonato.minimo_jugadores = 3
+        self.campeonato.save()
+        datos = {}
+        for equipo in (self.local, self.visitante):
+            while equipo.jugador_set.count() < 4:
+                Jugador.objects.create(nombre="Jugador", apellido="Alineación", id_equipo=equipo)
+            ids = list(equipo.jugador_set.order_by("pk").values_list("pk", flat=True))
+            datos[f"titulares_{equipo.pk}"] = ids[:3]
+            datos[f"suplentes_{equipo.pk}"] = ids[3:]
+        self.client.force_login(self.admin)
+        return datos
+
+    def test_99_inicio_sin_alineacion_bloqueado(self):
+        self.preparar_alineacion()
+        self.accion_partido("iniciar")
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado, "programado")
+
+    def test_100_alineacion_valida(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado, "en_juego")
+        self.assertEqual(len(self.partido.alineacion[str(self.local.pk)]["activos"]), 3)
+
+    def test_101_suplente_no_marca_y_sustitucion(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        sale = datos[f"titulares_{self.local.pk}"][0]
+        entra = datos[f"suplentes_{self.local.pk}"][0]
+        self.accion_partido("gol_local", id_jugador=entra, minuto=1)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.resultado_local, 0)
+        self.accion_partido("sustitucion", sale=sale, entra=entra)
+        self.accion_partido("gol_local", id_jugador=entra, minuto=2)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.resultado_local, 1)
+        self.assertNotIn(sale, self.partido.alineacion[str(self.local.pk)]["activos"])
+
+    def test_102_limite_sustituciones_por_equipo(self):
+        datos = self.preparar_alineacion()
+        self.campeonato.limite_sustituciones = 1
+        self.campeonato.save()
+        self.accion_partido("iniciar", **datos)
+        for equipo in (self.local, self.visitante):
+            sale = datos[f"titulares_{equipo.pk}"][0]
+            entra = datos[f"suplentes_{equipo.pk}"][0]
+            self.accion_partido("sustitucion", sale=sale, entra=entra)
+            self.accion_partido("sustitucion", sale=entra, entra=sale)
+            self.partido.refresh_from_db()
+            self.assertEqual(self.partido.alineacion[str(equipo.pk)]["cambios"], 1)
+            self.assertIn(entra, self.partido.alineacion[str(equipo.pk)]["activos"])
+
+    def test_103_cambios_ilimitados_con_reingreso(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        sale = datos[f"titulares_{self.local.pk}"][0]
+        entra = datos[f"suplentes_{self.local.pk}"][0]
+        for i in range(8):
+            self.accion_partido("sustitucion", sale=sale, entra=entra)
+            sale, entra = entra, sale
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.alineacion[str(self.local.pk)]["cambios"], 8)
+
+    def test_104_sin_reingreso(self):
+        datos = self.preparar_alineacion()
+        self.campeonato.permitir_reingreso = False
+        self.campeonato.save()
+        self.accion_partido("iniciar", **datos)
+        sale = datos[f"titulares_{self.local.pk}"][0]
+        entra = datos[f"suplentes_{self.local.pk}"][0]
+        self.accion_partido("sustitucion", sale=sale, entra=entra)
+        self.accion_partido("sustitucion", sale=entra, entra=sale)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.alineacion[str(self.local.pk)]["cambios"], 1)
+
+    def test_105_sin_sustituciones(self):
+        datos = self.preparar_alineacion()
+        self.campeonato.limite_sustituciones = 0
+        self.campeonato.save()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("sustitucion", sale=datos[f"titulares_{self.local.pk}"][0], entra=datos[f"suplentes_{self.local.pk}"][0])
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.alineacion[str(self.local.pk)]["cambios"], 0)
+
+
+    def test_106_derrota_por_roja(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=1)
+        self.accion_partido("tarjeta_roja", id_jugador=self.jugador.pk, minuto=2)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado, "descanso")
+        self.assertIsNone(self.partido.reloj_inicio)
+        self.assertEqual((self.partido.resultado_local, self.partido.resultado_visitante), (0, 3))
+        self.assertEqual(self.partido.derrota_reglamentaria["real_local"], 1)
+        self.assertEqual(Estadistica.objects.get(id_partido=self.partido,id_jugador=self.jugador).goles, 1)
+        self.accion_partido("iniciar_segundo_tiempo")
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado, "descanso")
+        self.partido.jugador_destacado = self.jugador
+        self.partido.save(update_fields=["jugador_destacado"])
+        self.accion_partido("partido_finalizado")
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado, "finalizado")
+
+    def test_107_doble_amarilla_reglamentaria(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        for minuto in (1, 2):
+            self.accion_partido("tarjeta_amarilla", id_jugador=self.jugador.pk, minuto=minuto)
+        self.partido.refresh_from_db()
+        self.assertTrue(self.partido.derrota_reglamentaria)
+
+    def test_108_roja_suplente_no_reduce(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("tarjeta_roja", id_jugador=datos[f"suplentes_{self.local.pk}"][0], minuto=1)
+        self.partido.refresh_from_db()
+        self.assertFalse(self.partido.derrota_reglamentaria)
+        self.assertEqual(len(self.partido.alineacion[str(self.local.pk)]["activos"]), 3)
+
+    def test_109_conserva_ventaja_superior(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        for minuto in range(1, 5):
+            self.accion_partido("gol_visitante", id_jugador=datos[f"titulares_{self.visitante.pk}"][0], minuto=minuto)
+        self.accion_partido("tarjeta_roja", id_jugador=self.jugador.pk, minuto=5)
+        self.partido.refresh_from_db()
+        self.assertEqual((self.partido.resultado_local, self.partido.resultado_visitante), (0, 4))
+        self.assertTrue(self.partido.derrota_reglamentaria)
+
+
+    def test_110_lesion_con_reemplazo(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        entra = datos[f"suplentes_{self.local.pk}"][0]
+        self.accion_partido("lesion", sale=self.jugador.pk, entra=entra)
+        self.partido.refresh_from_db()
+        a = self.partido.alineacion[str(self.local.pk)]
+        self.assertIn(entra, a["activos"])
+        self.assertIn(self.jugador.pk, a["lesionados"])
+        self.assertNotIn(self.jugador.pk, a["suplentes"])
+        self.assertEqual(a["cambios"], 1)
+        self.assertFalse(self.partido.derrota_reglamentaria)
+        self.assertTrue(EventoPartido.objects.filter(partido=self.partido, tipo="lesion").exists())
+
+    def test_111_lesion_sin_reemplazo(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("lesion", sale=self.jugador.pk)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.derrota_reglamentaria["causa"], "lesion")
+        self.assertEqual((self.partido.resultado_local, self.partido.resultado_visitante), (0, 3))
+        self.assertIsNone(self.partido.reloj_inicio)
+
+    def test_112_lesion_reemplazo_no_permitido(self):
+        datos = self.preparar_alineacion()
+        self.campeonato.limite_sustituciones = 0
+        self.campeonato.save()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("lesion", sale=self.jugador.pk, entra=datos[f"suplentes_{self.local.pk}"][0])
+        self.partido.refresh_from_db()
+        self.assertIn(self.jugador.pk, self.partido.alineacion[str(self.local.pk)]["activos"])
+        self.assertFalse(EventoPartido.objects.filter(partido=self.partido, tipo="lesion").exists())
+
+
+    def test_113_tabla_derrota_reglamentaria(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=1)
+        self.accion_partido("tarjeta_roja", id_jugador=self.jugador.pk, minuto=2)
+        self.partido.jugador_destacado = self.jugador
+        self.partido.save(update_fields=["jugador_destacado"])
+        self.accion_partido("partido_finalizado")
+        r = self.client.get(reverse("rankings_publicos"), {"campeonato": self.campeonato.pk}).json()
+        filas = {f["equipo"]: f for f in r["posiciones"]}
+        self.assertEqual((filas[self.visitante.nombre]["pts"], filas[self.visitante.nombre]["dg"]), (3, 3))
+        self.assertEqual((filas[self.local.nombre]["pts"], filas[self.local.nombre]["dg"]), (0, -3))
+        self.assertEqual(r["goleadores"][0]["total"], 1)
+
+    def test_114_copa_derrota_reglamentaria(self):
+        datos = self.preparar_alineacion()
+        self.campeonato.tipo = "copa"
+        self.campeonato.save(update_fields=["tipo"])
+        self.partido.ronda = "final"
+        self.partido.save(update_fields=["ronda"])
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("lesion", sale=self.jugador.pk)
+        self.partido.jugador_destacado = self.jugador
+        self.partido.save(update_fields=["jugador_destacado"])
+        self.accion_partido("partido_finalizado")
+        self.partido.refresh_from_db()
+        self.campeonato.refresh_from_db()
+        self.assertEqual(self.partido.estado, "finalizado")
+        self.assertEqual(self.partido.equipo_clasificado_id, self.visitante.pk)
+        self.assertEqual(self.campeonato.campeon_id, self.visitante.pk)
+
+    def test_115_acta_reglamentaria(self):
+        from unittest.mock import patch
+        from reportlab.platypus import SimpleDocTemplate
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=1)
+        self.accion_partido("lesion", sale=self.jugador.pk)
+        self.partido.jugador_destacado = self.jugador
+        self.partido.save(update_fields=["jugador_destacado"])
+        self.accion_partido("partido_finalizado")
+        textos = []
+        original = SimpleDocTemplate.build
+        def capturar(doc, story, *args, **kwargs):
+            textos.extend(x.getPlainText() for x in story if hasattr(x, "getPlainText"))
+            return original(doc, story, *args, **kwargs)
+        with patch.object(SimpleDocTemplate, "build", capturar):
+            r = self.client.get(reverse("descargar_acta_partido", args=[self.partido.pk]))
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(b"".join(r.streaming_content).startswith(b"%PDF-"))
+        self.assertIn("Marcador real: 1 - 0", textos)
+        self.assertIn("Marcador oficial: 0 - 3", textos)
+        self.assertTrue(any("Causa: Lesión" in x for x in textos))
+
+    def test_116_alineacion_inicial_conservada(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("sustitucion", sale=self.jugador.pk, entra=datos[f"suplentes_{self.local.pk}"][0])
+        self.partido.refresh_from_db()
+        a = self.partido.alineacion[str(self.local.pk)]
+        self.assertEqual(a["titulares_iniciales"], datos[f"titulares_{self.local.pk}"])
+        self.assertEqual(a["suplentes_iniciales"], datos[f"suplentes_{self.local.pk}"])
+        self.assertNotIn(self.jugador.pk, a["activos"])
+
+
+    def test_117_publico_alineacion_y_cambios(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("sustitucion", sale=self.jugador.pk, entra=datos[f"suplentes_{self.local.pk}"][0])
+        self.client.logout()
+        p = self.client.get(reverse("partidos_publicos")).json()["partidos"][0]
+        self.assertEqual(p["modalidad"], "Fútbol 5")
+        a = p["alineaciones"][0]
+        self.assertEqual(a["cambios"], 1)
+        self.assertIn(str(self.jugador), a["titulares_iniciales"])
+        self.assertNotIn(str(self.jugador), a["activos"])
+        self.assertEqual(len(a["activos"]), 3)
+        self.assertTrue(any(e["tipo"] == "Sustitución" for e in p["eventos_deportivos"]))
+        self.assertEqual(p["goles"], [])
+
+    def test_118_publico_derrota_reglamentaria(self):
+        datos = self.preparar_alineacion()
+        self.accion_partido("iniciar", **datos)
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=1)
+        self.accion_partido("lesion", sale=self.jugador.pk)
+        self.client.logout()
+        p = self.client.get(reverse("partidos_publicos")).json()["partidos"][0]
+        d = p["derrota_reglamentaria"]
+        self.assertEqual((d["real_local"], d["real_visitante"]), (1, 0))
+        self.assertEqual((p["resultado_local"], p["resultado_visitante"]), (0, 3))
+        self.assertEqual(d["causa"], "lesion")
+        self.assertIn(str(self.jugador), p["alineaciones"][0]["lesionados"])
+        self.assertEqual(len(p["goles"]), 1)
+
+    def test_119_publico_legacy_sin_datos_privados(self):
+        self.jugador.rut = "12345678-5"
+        self.jugador.save(update_fields=["rut"])
+        self.iniciar()
+        self.accion_partido("gol_local", id_jugador=self.jugador.pk, minuto=1)
+        self.client.logout()
+        r = self.client.get(reverse("partidos_publicos"))
+        p = r.json()["partidos"][0]
+        self.assertIsNone(p["modalidad"])
+        self.assertEqual(p["alineaciones"], [])
+        self.assertIsNone(p["derrota_reglamentaria"])
+        self.assertNotContains(r, "12345678-5")
+        self.assertEqual(self.client.post(reverse("partidos_publicos")).status_code, 405)

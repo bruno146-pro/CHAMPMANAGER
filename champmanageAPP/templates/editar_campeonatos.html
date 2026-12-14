@@ -231,6 +231,8 @@
 
                 <form method="post" action="{% url 'logout' %}" class="mt-4">
                     {% csrf_token %}
+
+
                     <button type="submit"
                             class="w-full rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-white">
                         <i class="fa-solid fa-right-from-bracket mr-2"></i>
@@ -346,6 +348,26 @@
                       class="p-5 md:p-7 space-y-6">
 
                     {% csrf_token %}
+<div class="md:col-span-2 rounded-xl border border-gray-200 p-4 space-y-3">
+<h3 class="font-bold">Reglamento deportivo</h3>
+<label class="form-label" for="cm-modalidad">Modalidad</label>
+<select class="input-field" id="cm-modalidad" name="modalidad" required>
+<option value="0" {% if form.modalidad.value|stringformat:"s" == "0" %}selected{% endif %}>Sin reglamento configurado</option>
+{% for valor, nombre in form.fields.modalidad.choices %}{% if valor %}<option value="{{ valor }}" {% if form.modalidad.value|stringformat:"s" == valor|stringformat:"s" %}selected{% endif %}>{{ nombre }}</option>{% endif %}{% endfor %}
+</select>{{ form.modalidad.errors }}
+<label class="form-label" for="cm-minimo">Mínimo de jugadores en cancha</label>
+<input class="input-field" id="cm-minimo" name="minimo_jugadores" type="number" min="0" max="11" value="{{ form.minimo_jugadores.value|default_if_none:'0' }}" required>{{ form.minimo_jugadores.errors }}
+<label class="form-label">Diferencia reglamentaria de goles</label>
+<input class="input-field" name="diferencia_reglamentaria" type="number" min="1" max="10" value="{{ form.diferencia_reglamentaria.value|default_if_none:'3' }}" required>{{ form.diferencia_reglamentaria.errors }}
+<label class="form-label" for="cm-cambios">Máximo de sustituciones por equipo</label>
+<input class="input-field" id="cm-cambios" name="limite_sustituciones" type="number" min="0" max="999" value="{{ form.limite_sustituciones.value|default_if_none:'' }}" placeholder="Ilimitadas">{{ form.limite_sustituciones.errors }}
+<p class="text-sm text-gray-500">Vacío: ilimitadas. 0: sin sustituciones. Otro número: máximo por equipo y partido.</p>
+<label class="form-label" for="cm-reingreso">Reingreso de jugadores sustituidos</label>
+<select class="input-field" id="cm-reingreso" name="permitir_reingreso"><option value="unknown">Según modalidad</option><option value="true" {% if form.permitir_reingreso.value == True or form.permitir_reingreso.value == 'true' %}selected{% endif %}>Permitido</option><option value="false" {% if form.permitir_reingreso.value == False or form.permitir_reingreso.value == 'false' %}selected{% endif %}>Prohibido</option></select>{{ form.permitir_reingreso.errors }}
+<p class="text-sm text-gray-500">Según modalidad: permitido en fútbol 5 y 7, prohibido en fútbol 11. Nunca permite reingresar a expulsados.</p>{{ form.non_field_errors }}
+</div>
+<script>document.getElementById('cm-modalidad').addEventListener('change',function(){const r={0:[0,45,15],5:[3,20,5],7:[5,25,5],11:[7,45,15]}[this.value];if(r){document.getElementById('cm-cambios').value=this.value==='11'?5:'';document.getElementById('cm-reingreso').value='unknown';document.getElementById('cm-minimo').value=r[0];document.getElementById('cm-tiempo').value=r[1];document.getElementById('cm-alargue').value=r[2];}});</script>
+
 
                     <!-- NOMBRE -->
                     <div class="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
