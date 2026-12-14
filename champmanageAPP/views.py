@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST, require_GET
 from django.http import JsonResponse
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
-from .models import Campeonato
+from .models import Campeonato, GrupoCampeonato, IntegranteGrupo
 from django import forms
 
 from .models import (
@@ -109,16 +109,36 @@ class PartidoFormBase(forms.ModelForm):
             )
 
         copa = datos.get("id_campeonato")
+        if copa and copa.tipo == "grupos":
+            raise ValidationError("Los partidos por grupos se generan automáticamente. Configura su programación desde Campeonatos.")
         if copa and copa.tipo == "copa" and copa.fixture_generado:
             if not self.instance.pk or any(campo in self.changed_data for campo in ("id_campeonato", "equipo_local", "equipo_visitante", "ronda", "resultado_local", "resultado_visitante")):
                 raise ValidationError("Las llaves generadas solo permiten editar la programación.")
-        if self.instance.pk and self.instance.id_campeonato.tipo == "copa" and self.instance.id_campeonato.fixture_generado and "id_campeonato" in self.changed_data:
+        if self.instance.pk and self.instance.id_campeonato.tipo in ("copa", "grupos") and self.instance.id_campeonato.fixture_generado and "id_campeonato" in self.changed_data:
             raise ValidationError("No puedes trasladar un partido de una llave generada.")
         return datos
 
 class CampeonatoReglamentoForm(forms.ModelForm):
     def clean(self):
         datos = super().clean()
+        tipo = datos.get("tipo")
+        cantidad = datos.get("cantidad_equipos")
+        for campo, defecto in (("equipos_por_grupo", 4), ("clasificados_por_grupo", 2)):
+            if campo not in self.data or datos.get(campo) is None:
+                datos[campo] = getattr(self.instance, campo, defecto)
+        tam = datos.get("equipos_por_grupo")
+        clas = datos.get("clasificados_por_grupo")
+        if tipo == "grupos":
+            if not (cantidad and 6 <= cantidad <= 64 and tam in (3, 4, 6, 8) and clas in (1, 2, 4) and clas < tam and cantidad % tam == 0 and cantidad // tam >= 2 and (cantidad // tam * clas) in (2, 4, 8, 16, 32)):
+                raise ValidationError("Configura grupos iguales (mínimo dos) y 2, 4, 8, 16 o 32 clasificados en total.")
+        else:
+            datos["equipos_por_grupo"] = 4
+            datos["clasificados_por_grupo"] = 2
+        if self.instance.pk:
+            previo = Campeonato.objects.get(pk=self.instance.pk)
+            if (tipo == "grupos" or previo.tipo == "grupos") and (previo.fixture_generado or previo.grupos.exists() or Partido.objects.filter(id_campeonato=previo).exists()):
+                if any(datos.get(c) != getattr(previo, c) for c in ("tipo", "cantidad_equipos", "equipos_por_grupo", "clasificados_por_grupo")):
+                    raise ValidationError("No puedes cambiar el formato después del sorteo o de generar partidos.")
         modalidad = datos.get("modalidad")
         minimo = datos.get("minimo_jugadores")
         diferencia = datos.get("diferencia_reglamentaria")
@@ -665,15 +685,21 @@ def lista_campeonatos(request):
             )
 
     for campeonato in campeonatos:
-        if campeonato.tipo == "copa":
+        if campeonato.tipo in ("copa", "grupos"):
             campeonato.equipos_copa = list(_equipos_copa(campeonato))
+        if campeonato.tipo == "grupos":
+            campeonato.grupos_guardados = list(campeonato.grupos.prefetch_related("integrantes__equipo"))
+            campeonato.tablas_grupos = [_tabla_grupo(g) for g in campeonato.grupos_guardados]
+            campeonato.eliminatorias_generadas = Partido.objects.filter(id_campeonato=campeonato).exclude(ronda="grupos").exists()
+            campeonato.grupos_completos = bool(campeonato.tablas_grupos) and all(t["completa"] for t in campeonato.tablas_grupos)
+            campeonato.grupos_formulario = [dict(nombre=chr(65+i), plazas=range(campeonato.equipos_por_grupo)) for i in range(campeonato.cantidad_equipos // campeonato.equipos_por_grupo)] if campeonato.equipos_por_grupo else []
 
     seleccionado = request.GET.get("programacion", "")
     torneo_programacion = next((c for c in campeonatos if str(c.pk) == seleccionado), None)
     partidos_programacion = Partido.objects.none()
     if torneo_programacion:
         partidos_programacion = Partido.objects.filter(id_campeonato=torneo_programacion).select_related(
-            "equipo_local", "equipo_visitante", "arbitro", "cancha"
+            "equipo_local", "equipo_visitante", "arbitro", "cancha", "grupo"
         ).order_by("fecha", "hora", "pk")
     pagina_programacion = Paginator(partidos_programacion, 6).get_page(request.GET.get("pagina_programacion"))
     contexto = {
@@ -986,7 +1012,7 @@ def crear_campeonato(request):
         cantidad = request.POST.get("cantidad_equipos", "").strip()
 
         # Validar tipo de campeonato.
-        if tipo not in ["copa", "liga"]:
+        if tipo not in ["copa", "liga", "grupos"]:
             messages.error(
                 request,
                 "Debes seleccionar un tipo de campeonato válido."
@@ -1032,6 +1058,8 @@ def crear_campeonato(request):
             "modalidad",
             "minimo_jugadores",
             "diferencia_reglamentaria",
+            "equipos_por_grupo",
+            "clasificados_por_grupo",
             "limite_sustituciones",
             "permitir_reingreso",
             "minutos_tiempo",
@@ -1051,9 +1079,17 @@ def _equipos_copa(campeonato):
     return Equipo.objects.filter(Q(inscripciones__campeonato=campeonato) | Q(id_campeonato=campeonato)).distinct().order_by("nombre", "pk")
 
 
+def _cantidad_eliminatoria(c):
+    return c.cantidad_equipos if c.tipo == "copa" else c.cantidad_equipos // c.equipos_por_grupo * c.clasificados_por_grupo
+
+
+def _es_eliminatoria(p):
+    return p.id_campeonato.tipo in ("copa", "grupos") and p.ronda not in ("liga", "grupos")
+
+
 def _rondas_copa(campeonato):
-    partidos = {p.numero_partido: p for p in Partido.objects.filter(id_campeonato=campeonato).select_related("equipo_local", "equipo_visitante", "equipo_clasificado")}
-    cantidad, inicio = campeonato.cantidad_equipos, 1
+    partidos = {p.numero_partido: p for p in Partido.objects.filter(id_campeonato=campeonato).exclude(ronda="grupos").select_related("equipo_local", "equipo_visitante", "equipo_clasificado")}
+    cantidad, inicio = _cantidad_eliminatoria(campeonato), 1
     rondas = []
     while cantidad in RONDAS_COPA:
         n = cantidad // 2
@@ -1061,6 +1097,43 @@ def _rondas_copa(campeonato):
         inicio += n
         cantidad //= 2
     return rondas
+
+
+@admin_required
+@require_POST
+def sortear_grupos(request, pk):
+    import random
+    with transaction.atomic():
+        c = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+        equipos = list(_equipos_copa(c).values_list("pk", flat=True))
+        n, tam, clas = c.cantidad_equipos, c.equipos_por_grupo, c.clasificados_por_grupo
+        if (c.tipo != "grupos" or c.estado == "finalizado" or c.fixture_generado or c.grupos.exists()
+                or Partido.objects.filter(id_campeonato=c).exists() or len(equipos) != n
+                or not (6 <= n <= 64 and tam in (3,4,6,8) and n % tam == 0 and n // tam >= 2
+                        and clas in (1,2,4) and clas < tam and n // tam * clas in (2,4,8,16,32))):
+            messages.error(request, "El campeonato debe estar completo, con formato válido y sin sorteo previo.")
+            return redirect("campeonatos")
+        modo = request.POST.get("modo")
+        if modo == "manual":
+            try:
+                orden = [int(x) for x in request.POST.getlist("equipo")]
+            except ValueError:
+                orden = []
+            if len(orden) != n or set(orden) != set(equipos):
+                messages.error(request, "Selecciona cada equipo inscrito exactamente una vez.")
+                return redirect("campeonatos")
+        elif modo == "sorteo":
+            orden = equipos[:]
+            random.SystemRandom().shuffle(orden)
+        else:
+            messages.error(request, "Modalidad inválida.")
+            return redirect("campeonatos")
+        for i in range(n // tam):
+            grupo = GrupoCampeonato.objects.create(campeonato=c, nombre=chr(65+i))
+            IntegranteGrupo.objects.bulk_create([IntegranteGrupo(grupo=grupo, campeonato=c, equipo_id=e) for e in orden[i*tam:(i+1)*tam]])
+        _registrar_historial(request, "Campeonato", "Sortear grupos", "Grupos asignados correctamente.", c)
+    messages.success(request, "Grupos asignados correctamente. La generación de partidos es el siguiente paso.")
+    return redirect("campeonatos")
 
 
 @admin_required
@@ -1098,7 +1171,7 @@ def generar_llaves_copa(request, pk):
 
 def _avanzar_copa(partido):
     copa = Campeonato.objects.select_for_update().get(pk=partido.id_campeonato_id)
-    if copa.tipo != "copa" or partido.estado != "finalizado":
+    if not _es_eliminatoria(partido) or partido.estado != "finalizado":
         return
     ganador = partido.equipo_clasificado_id
     if partido.resultado_local != partido.resultado_visitante:
@@ -1109,7 +1182,7 @@ def _avanzar_copa(partido):
     partido.save(update_fields=["equipo_clasificado"])
     if not copa.fixture_generado or not partido.numero_partido or partido.ronda == "final":
         return
-    cantidad, inicio = copa.cantidad_equipos, 1
+    cantidad, inicio = _cantidad_eliminatoria(copa), 1
     while cantidad in RONDAS_COPA and RONDAS_COPA[cantidad] != partido.ronda:
         inicio += cantidad//2
         cantidad //= 2
@@ -1122,11 +1195,123 @@ def _avanzar_copa(partido):
     previos = list(Partido.objects.filter(id_campeonato=copa, ronda=partido.ronda, numero_partido__in=[primero, primero+1], estado="finalizado").order_by("numero_partido"))
     if len(previos) != 2 or not all(p.equipo_clasificado_id for p in previos):
         return
-    siguiente, _ = Partido.objects.get_or_create(id_campeonato=copa, numero_partido=inicio+cantidad//2+indice//2, defaults={"ronda": RONDAS_COPA[cantidad//2], "fecha": min(copa.fecha_termino, max(p.fecha for p in previos)+timezone.timedelta(days=1)), "equipo_local_id": previos[0].equipo_clasificado_id, "equipo_visitante_id": previos[1].equipo_clasificado_id})
+    siguiente, _ = Partido.objects.get_or_create(id_campeonato=copa, ronda=RONDAS_COPA[cantidad//2], numero_partido=inicio+cantidad//2+indice//2, defaults={ "fecha": min(copa.fecha_termino, max(p.fecha for p in previos)+timezone.timedelta(days=1)), "equipo_local_id": previos[0].equipo_clasificado_id, "equipo_visitante_id": previos[1].equipo_clasificado_id})
     for anterior, posicion in zip(previos, ("local", "visitante")):
         anterior.siguiente_partido = siguiente
         anterior.siguiente_posicion = posicion
         anterior.save(update_fields=["siguiente_partido", "siguiente_posicion"])
+
+
+@admin_required
+@require_POST
+def resolver_desempate_grupo(request, pk):
+    import random
+    with transaction.atomic():
+        referencia = get_object_or_404(GrupoCampeonato, pk=pk)
+        c = get_object_or_404(Campeonato.objects.select_for_update(), pk=referencia.campeonato_id)
+        grupo = get_object_or_404(GrupoCampeonato.objects.select_for_update(), pk=pk, campeonato=c)
+        tabla = _tabla_grupo(grupo)
+        if (c.tipo != 'grupos' or c.estado == 'finalizado' or not tabla['completa']
+                or not tabla['pendientes'] or Partido.objects.filter(id_campeonato=c).exclude(ronda='grupos').exists()):
+            messages.error(request, 'No hay desempates disponibles para sortear.')
+            return redirect('campeonatos')
+        ordenes = dict(grupo.desempates.get('ordenes', {})) if grupo.desempates.get('firma') == tabla['firma'] else {}
+        for ids in tabla['pendientes']:
+            ordenes[','.join(map(str, ids))] = random.SystemRandom().sample(ids, len(ids))
+        grupo.desempates = {'firma': tabla['firma'], 'ordenes': ordenes}
+        grupo.save(update_fields=['desempates'])
+        nombres = {f['equipo'].pk: f['equipo'].nombre for f in tabla['posiciones']}
+        detalle = '; '.join(' > '.join(nombres[i] for i in orden) for orden in ordenes.values())
+        _registrar_historial(request, 'Campeonato', 'Desempate por sorteo', f'Grupo {grupo.nombre}: {detalle}', c)
+    messages.success(request, 'Desempate por sorteo registrado.')
+    return redirect('campeonatos')
+
+
+@admin_required
+@require_POST
+def generar_eliminatorias_grupos(request, pk):
+    import random
+    with transaction.atomic():
+        c = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+        partidos = Partido.objects.filter(id_campeonato=c)
+        grupos = list(c.grupos.order_by("nombre"))
+        k = c.clasificados_por_grupo
+        if (c.tipo != "grupos" or not c.fixture_generado or c.estado == "finalizado"
+                or partidos.exclude(ronda="grupos").exists() or len(grupos) < 2
+                or len(grupos)*c.equipos_por_grupo != c.cantidad_equipos
+                or k not in (1,2,4) or k >= c.equipos_por_grupo
+                or len(grupos)*k not in RONDAS_COPA):
+            messages.error(request, "No corresponde generar eliminatorias.")
+            return redirect("campeonatos")
+        tablas = [_tabla_grupo(g) for g in grupos]
+        if not all(t["completa"] for t in tablas):
+            messages.error(request, "Finaliza todos los partidos de grupos.")
+            return redirect("campeonatos")
+        if any(f["empate_pendiente"] for t in tablas for f in t["posiciones"]):
+            messages.error(request, "Hay igualdades absolutas pendientes de resolución.")
+            return redirect("campeonatos")
+        clasificados = [[f["equipo"].pk for f in t["posiciones"][:k]] for t in tablas]
+        cruces = []
+        # Grupos vecinos; primeros contra últimos clasificados del otro grupo.
+        for a,b in zip(clasificados[::2], clasificados[1::2]):
+            cruces.extend(zip(a, reversed(b)))
+        # Separar los cruces recíprocos en mitades distintas del cuadro.
+        cruces = cruces[::2] + cruces[1::2] if k > 1 else cruces
+        fecha = min(c.fecha_termino, max(p.fecha for p in partidos)+timezone.timedelta(days=1))
+        Partido.objects.bulk_create([Partido(id_campeonato=c, ronda=RONDAS_COPA[len(grupos)*k], numero_partido=i+1, fecha=fecha, equipo_local_id=a, equipo_visitante_id=b) for i,(a,b) in enumerate(cruces)])
+        _registrar_historial(request, "Campeonato", "Generar eliminatorias", "Llaves generadas según clasificación de grupos.", c)
+    messages.success(request, "Eliminatorias generadas. Configura la programación.")
+    return redirect("campeonatos")
+
+
+@admin_required
+@require_POST
+def generar_fixture_grupos(request, pk):
+    try:
+        with transaction.atomic():
+            c = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+            grupos = list(c.grupos.prefetch_related("integrantes").order_by("nombre"))
+            tam = c.equipos_por_grupo
+            if (c.tipo != "grupos" or c.estado == "finalizado" or c.fixture_generado
+                    or Partido.objects.filter(id_campeonato=c).exists()
+                    or tam not in (3, 4, 6, 8) or len(grupos) < 2
+                    or len(grupos)*tam != c.cantidad_equipos):
+                raise ValueError("Se requiere un sorteo válido y sin partidos previos.")
+            listas = [list(g.integrantes.all()) for g in grupos]
+            ids = [i.equipo_id for lista in listas for i in lista]
+            if (any(len(lista) != tam for lista in listas)
+                    or any(i.campeonato_id != c.pk for lista in listas for i in lista)
+                    or len(set(ids)) != c.cantidad_equipos
+                    or set(ids) != set(_equipos_copa(c).values_list("pk", flat=True))):
+                raise ValueError("Los integrantes del sorteo no coinciden con los inscritos.")
+            jornadas = tam if tam % 2 else tam - 1
+            if c.fecha_inicio + timezone.timedelta(weeks=jornadas-1) > c.fecha_termino:
+                raise ValueError("Amplía las fechas para programar todas las jornadas semanales.")
+            partidos = []
+            for grupo, lista in zip(grupos, listas):
+                rotacion = sorted(i.equipo_id for i in lista)
+                if tam % 2:
+                    rotacion.append(None)
+                for j in range(jornadas):
+                    for k in range(len(rotacion)//2):
+                        a, b = rotacion[k], rotacion[-k-1]
+                        if a is None or b is None:
+                            continue
+                        if (j+k)%2:
+                            a,b = b,a
+                        partidos.append(Partido(id_campeonato=c, grupo=grupo, ronda="grupos",
+                            jornada=j+1, numero_partido=len(partidos)+1,
+                            fecha=c.fecha_inicio+timezone.timedelta(weeks=j),
+                            equipo_local_id=a, equipo_visitante_id=b))
+                    rotacion = [rotacion[0], rotacion[-1], *rotacion[1:-1]]
+            Partido.objects.bulk_create(partidos)
+            c.fixture_generado = True
+            c.save(update_fields=["fixture_generado"])
+            _registrar_historial(request, "Campeonato", "Generar fixture grupos", f"{len(partidos)} partidos generados.", c)
+        messages.success(request, f"Fixture generado: {len(partidos)} partidos en {jornadas} jornadas.")
+    except (ValueError, IntegrityError) as error:
+        messages.error(request, str(error) if isinstance(error, ValueError) else "No se pudo guardar el fixture.")
+    return redirect(f"{reverse('campeonatos')}?programacion={pk}#programacion")
 
 
 @admin_required
@@ -1335,6 +1520,8 @@ def editar_campeonato(request, pk):
             "modalidad",
             "minimo_jugadores",
             "diferencia_reglamentaria",
+            "equipos_por_grupo",
+            "clasificados_por_grupo",
             "limite_sustituciones",
             "permitir_reingreso",
             "minutos_tiempo",
@@ -1928,8 +2115,7 @@ def lista_partidos(request):
 
         partido.es_copa_eliminatoria = (
             partido.id_campeonato
-            and partido.id_campeonato.tipo == "copa"
-            and partido.ronda != "liga"
+            and _es_eliminatoria(partido)
         )
 
         partido.equipo_siguiente_penal = None
@@ -2105,7 +2291,7 @@ def eliminar_partido(request, pk):
         pk=pk
     )
 
-    if partido.id_campeonato.tipo == "copa" and partido.id_campeonato.fixture_generado:
+    if partido.id_campeonato.tipo in ("copa", "grupos") and partido.id_campeonato.fixture_generado:
         messages.error(request, "No puedes eliminar un partido de una llave generada.")
         return redirect("partidos")
 
@@ -2723,7 +2909,7 @@ def gestionar_evento_partido(request, pk):
 
             elif accion == "iniciar_alargue_primer_tiempo":
 
-                if partido.id_campeonato.tipo != "copa" or partido.ronda == "liga":
+                if not _es_eliminatoria(partido):
                     messages.error(request, "El alargue solo corresponde a eliminatorias de Copa.")
                     return redirect("partidos")
 
@@ -2837,8 +3023,7 @@ def gestionar_evento_partido(request, pk):
                 if (
                     partido.estado != "descanso"
                     or partido.periodo != "alargue_segundo_tiempo"
-                    or partido.id_campeonato.tipo != "copa"
-                    or partido.ronda == "liga"
+                    or not _es_eliminatoria(partido)
                     or partido.resultado_local != partido.resultado_visitante
                     or partido.lanzamientos_penales.exists()
                 ):
@@ -3073,8 +3258,7 @@ def gestionar_evento_partido(request, pk):
 
                 es_copa_eliminatoria = (
                     campeonato_validacion
-                    and campeonato_validacion.tipo == "copa"
-                    and partido.ronda != "liga"
+                    and _es_eliminatoria(partido)
                 )
 
                 if (
@@ -3139,7 +3323,7 @@ def gestionar_evento_partido(request, pk):
                     # =================================
 
                     if (
-                        campeonato.tipo == "copa"
+                        campeonato.tipo in ("copa", "grupos")
                         and partido.ronda == "final"
                     ):
 
@@ -4214,6 +4398,65 @@ def cerrar_sesion(request):
 # =========================================================
 
 
+def _tabla_grupo(grupo):
+    """Clasificación calculada exclusivamente con resultados oficiales finalizados."""
+    filas = {i.equipo_id: dict(equipo=i.equipo, pj=0, pg=0, pe=0, pp=0,
+             gf=0, gc=0, dg=0, pts=0, disciplina=0) for i in grupo.integrantes.all()}
+    partidos = list(grupo.partidos.filter(id_campeonato_id=grupo.campeonato_id, ronda="grupos"))
+    validos = [p for p in partidos if p.equipo_local_id in filas and p.equipo_visitante_id in filas and p.equipo_local_id != p.equipo_visitante_id]
+    finales = [p for p in validos if p.estado == "finalizado"]
+    def acumular(tabla, p):
+        for a,b,gf,gc in ((p.equipo_local_id,p.equipo_visitante_id,p.resultado_local,p.resultado_visitante), (p.equipo_visitante_id,p.equipo_local_id,p.resultado_visitante,p.resultado_local)):
+            f = tabla[a]
+            f['pj'] += 1; f['gf'] += gf; f['gc'] += gc; f['dg'] += gf-gc
+            f['pg'] += int(gf>gc); f['pe'] += int(gf==gc); f['pp'] += int(gf<gc)
+            f['pts'] += 3 if gf>gc else int(gf==gc)
+    for p in finales:
+        acumular(filas,p)
+    for s in Estadistica.objects.filter(id_partido_id__in=[p.pk for p in finales]).values('id_jugador__id_equipo_id').annotate(ta=Sum('tarjetas_amarillas'),tr=Sum('tarjetas_rojas')):
+        if s['id_jugador__id_equipo_id'] in filas:
+            filas[s['id_jugador__id_equipo_id']]['disciplina'] = s['ta'] + 3*s['tr']
+    n = len(filas)
+    pares = {frozenset((p.equipo_local_id,p.equipo_visitante_id)) for p in validos}
+    completa = bool(grupo.campeonato.fixture_generado and n == grupo.campeonato.equipos_por_grupo and len(partidos)==len(finales)==len(pares)==n*(n-1)//2)
+    import hashlib
+    import json
+    firma = hashlib.sha256(json.dumps([sorted((p.pk,p.equipo_local_id,p.equipo_visitante_id,p.resultado_local,p.resultado_visitante) for p in finales), sorted((i,f['disciplina']) for i,f in filas.items())]).encode()).hexdigest()
+    guardado = grupo.desempates if completa and grupo.desempates.get('firma') == firma else {}
+    pendientes = []
+    from itertools import groupby
+    clave = lambda f: (f['pts'],f['dg'],f['gf'])
+    orden = []
+    for _, bloque in groupby(sorted(filas.values(),key=clave,reverse=True),key=clave):
+        bloque = list(bloque)
+        mini = {f['equipo'].pk: dict(pj=0,pg=0,pe=0,pp=0,gf=0,gc=0,dg=0,pts=0) for f in bloque}
+        for p in finales:
+            if p.equipo_local_id in mini and p.equipo_visitante_id in mini:
+                acumular(mini,p)
+        def desempate(f):
+            m = mini[f['equipo'].pk]
+            return (m['pts'],m['dg'],m['gf'],-f['disciplina'])
+        for _, iguales in groupby(sorted(bloque,key=desempate,reverse=True),key=desempate):
+            iguales = sorted(iguales,key=lambda f:(f['equipo'].nombre.casefold(),f['equipo'].pk))
+            ids = sorted(f['equipo'].pk for f in iguales)
+            llave = ','.join(map(str, ids))
+            resultado = guardado.get('ordenes', {}).get(llave, [])
+            resuelto = len(ids)>1 and sorted(resultado)==ids
+            if resuelto:
+                iguales.sort(key=lambda f: resultado.index(f['equipo'].pk))
+            elif len(ids)>1:
+                pendientes.append(ids)
+            for f in iguales:
+                f['empate_pendiente'] = len(iguales)>1 and not resuelto
+                f['posicion'] = len(orden)+1
+                orden.append(f)
+    cupos = grupo.campeonato.clasificados_por_grupo
+    for f in orden:
+        f['zona_clasificacion'] = f['posicion'] <= cupos
+        f['clasificado'] = completa and f['zona_clasificacion'] and not f['empate_pendiente']
+    return dict(nombre=grupo.nombre, posiciones=orden, completa=completa, jugados=len(finales), total=len(partidos), grupo_id=grupo.pk, firma=firma, pendientes=pendientes, sorteo_resuelto=bool(guardado))
+
+
 def _obtener_tabla_posiciones(campeonato, equipos_usuario_ids):
     """
     Calcula la tabla general de un campeonato.
@@ -4584,7 +4827,14 @@ def rankings_publicos(request):
     respuesta.update(campeonato=c.pk, tipo=c.tipo, goleadores=ranking('goles'), asistidores=ranking('asistencias'), mvp=[{'jugador': f"{f['jugador_destacado__nombre']} {f['jugador_destacado__apellido']}", 'equipo': f['jugador_destacado__id_equipo__nombre'], 'total': f['total']} for f in mvp], posiciones=[], rondas=[], campeon=c.campeon.nombre if c.campeon else None)
     if c.tipo == 'liga':
         respuesta['posiciones'] = [dict({k: f[k] for k in ('posicion','pj','pg','pe','pp','gf','gc','dg','pts')}, equipo=f['equipo'].nombre, escudo=reverse('ver_escudo', args=[f['equipo'].pk])) for f in _obtener_tabla_posiciones(c, set())]
-    elif c.fixture_generado:
+    elif c.tipo == 'grupos':
+        respuesta['grupos'] = []
+        respuesta['clasificados_por_grupo'] = c.clasificados_por_grupo
+        for g in c.grupos.prefetch_related('integrantes__equipo'):
+            tabla = _tabla_grupo(g)
+            tabla['posiciones'] = [dict(f, equipo=f['equipo'].nombre, escudo=reverse('ver_escudo', args=[f['equipo'].pk])) for f in tabla['posiciones']]
+            respuesta['grupos'].append(tabla)
+    if c.tipo in ("copa", "grupos") and c.fixture_generado and Partido.objects.filter(id_campeonato=c).exclude(ronda="grupos").exists():
         for ronda in _rondas_copa(c):
             encuentros = []
             for e in ronda['encuentros']:

@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import (
-    PerfilUsuario,
+    PerfilUsuario, GrupoCampeonato, IntegranteGrupo,
     Campeonato,
     Equipo,
     Jugador,
@@ -1224,3 +1224,318 @@ class PruebasChampmanager(TestCase):
         self.assertIsNone(p["derrota_reglamentaria"])
         self.assertNotContains(r, "12345678-5")
         self.assertEqual(self.client.post(reverse("partidos_publicos")).status_code, 405)
+
+    def datos_copa_grupos(self, **cambios):
+        return dict(nombre="Copa grupos prueba", tipo="grupos", cantidad_equipos=16,
+                    equipos_por_grupo=4, clasificados_por_grupo=2,
+                    fecha_inicio=date.today().isoformat(), fecha_termino=(date.today()+timedelta(days=90)).isoformat(),
+                    estado="planificación", minutos_tiempo=25, minutos_alargue=10) | cambios
+
+    def test_120_crear_copa_grupos(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("crear_campeonato"), self.datos_copa_grupos())
+        c = Campeonato.objects.get(nombre="Copa grupos prueba")
+        self.assertEqual((c.tipo, c.equipos_por_grupo, c.clasificados_por_grupo), ("grupos", 4, 2))
+
+    def test_121_grupos_invalidos(self):
+        self.client.force_login(self.admin)
+        for cambios in (dict(cantidad_equipos=10), dict(cantidad_equipos=12), dict(clasificados_por_grupo=4)):
+            self.client.post(reverse("crear_campeonato"), self.datos_copa_grupos(**cambios))
+            self.assertFalse(Campeonato.objects.filter(nombre="Copa grupos prueba").exists())
+
+    def test_122_editar_grupos(self):
+        self.client.force_login(self.admin)
+        c = Campeonato.objects.create(nombre="Grupos", tipo="grupos", cantidad_equipos=16, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=90))
+        self.client.post(reverse("editar_campeonato", args=[c.pk]), self.datos_copa_grupos(cantidad_equipos=8))
+        c.refresh_from_db()
+        self.assertEqual(c.cantidad_equipos, 8)
+
+    def test_123_bloquear_conversion_con_partidos(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("editar_campeonato", args=[self.campeonato.pk]), self.datos_copa_grupos())
+        self.campeonato.refresh_from_db()
+        self.assertEqual(self.campeonato.tipo, "liga")
+
+    def preparar_grupos(self):
+        equipos = [Equipo.objects.create(nombre=f"Grupo equipo {i}", delegado="Prueba") for i in range(8)]
+        c = self.crear_torneo("grupos", equipos)
+        self.client.force_login(self.admin)
+        return c, equipos, reverse("sortear_grupos", args=[c.pk])
+
+    def test_124_grupos_manual(self):
+        c, equipos, url = self.preparar_grupos()
+        self.client.post(url, {"modo":"manual", "equipo":[e.pk for e in equipos]})
+        self.assertEqual(c.grupos.count(), 2)
+        self.assertEqual(set(c.grupos.get(nombre="A").integrantes.values_list("equipo_id", flat=True)), {e.pk for e in equipos[:4]})
+        self.assertFalse(Partido.objects.filter(id_campeonato=c).exists())
+        self.assertContains(self.client.get(reverse("campeonatos")), "Sorteo confirmado")
+
+    def test_125_grupos_aleatorio(self):
+        c, equipos, url = self.preparar_grupos()
+        self.client.post(url, {"modo":"sorteo"})
+        self.assertEqual(set(IntegranteGrupo.objects.filter(campeonato=c).values_list("equipo_id", flat=True)), {e.pk for e in equipos})
+        self.assertEqual([g.integrantes.count() for g in c.grupos.all()], [4,4])
+
+    def test_126_grupos_invalidos_duplicados(self):
+        c, equipos, url = self.preparar_grupos()
+        self.client.post(url, {"modo":"manual", "equipo":[equipos[0].pk]*8})
+        self.assertFalse(c.grupos.exists())
+
+    def test_127_grupos_sin_cupos(self):
+        c, equipos, url = self.preparar_grupos()
+        InscripcionEquipo.objects.filter(campeonato=c, equipo=equipos[0]).delete()
+        self.client.post(url, {"modo":"sorteo"})
+        self.assertFalse(c.grupos.exists())
+
+    def test_128_grupos_permisos(self):
+        c, equipos, url = self.preparar_grupos()
+        self.client.force_login(self.delegado)
+        self.client.post(url, {"modo":"sorteo"})
+        self.assertFalse(c.grupos.exists())
+
+    def test_129_grupos_no_repetir_sorteo(self):
+        c, equipos, url = self.preparar_grupos()
+        self.client.post(url, {"modo":"manual", "equipo":[e.pk for e in equipos]})
+        self.client.post(url, {"modo":"manual", "equipo":[e.pk for e in reversed(equipos)]})
+        self.assertEqual(c.grupos.count(), 2)
+        self.assertEqual(set(c.grupos.get(nombre="A").integrantes.values_list("equipo_id", flat=True)), {e.pk for e in equipos[:4]})
+
+    def fixture_grupos_prueba(self):
+        c, equipos, url = self.preparar_grupos()
+        self.client.post(url, {"modo":"manual", "equipo":[e.pk for e in equipos]})
+        return c, reverse("generar_fixture_grupos", args=[c.pk])
+
+    def test_130_fixture_grupos(self):
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        c.refresh_from_db()
+        self.assertTrue(c.fixture_generado)
+        self.assertEqual(Partido.objects.filter(id_campeonato=c).count(), 12)
+        for g in c.grupos.all():
+            ids = set(g.integrantes.values_list("equipo_id", flat=True))
+            pares = [frozenset((p.equipo_local_id,p.equipo_visitante_id)) for p in g.partidos.all()]
+            self.assertEqual(len(set(pares)), 6)
+            self.assertTrue(all(par <= ids for par in pares))
+            for j in range(1,4):
+                ps = list(g.partidos.filter(jornada=j))
+                self.assertEqual(len(ps),2)
+                self.assertEqual({e for p in ps for e in (p.equipo_local_id,p.equipo_visitante_id)},ids)
+
+    def test_131_fixture_grupos_no_repetir(self):
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        self.client.post(url)
+        self.assertEqual(Partido.objects.filter(id_campeonato=c).count(),12)
+
+    def test_132_fixture_grupos_sin_sorteo(self):
+        c, _, _ = self.preparar_grupos()
+        self.client.post(reverse("generar_fixture_grupos",args=[c.pk]))
+        self.assertFalse(Partido.objects.filter(id_campeonato=c).exists())
+
+    def test_133_fixture_grupos_permisos(self):
+        c, url = self.fixture_grupos_prueba()
+        self.client.force_login(self.delegado)
+        self.client.post(url)
+        self.assertFalse(Partido.objects.filter(id_campeonato=c).exists())
+
+    def test_134_fixture_grupos_fechas(self):
+        c, url = self.fixture_grupos_prueba()
+        c.fecha_termino = c.fecha_inicio
+        c.save(update_fields=["fecha_termino"])
+        self.client.post(url)
+        self.assertFalse(Partido.objects.filter(id_campeonato=c).exists())
+
+    def test_135_fixture_grupos_no_eliminar(self):
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        partido = Partido.objects.filter(id_campeonato=c).first()
+        self.client.post(reverse("eliminar_partido",args=[partido.pk]))
+        self.assertTrue(Partido.objects.filter(pk=partido.pk).exists())
+
+    def test_136_tabla_grupo_resultados_finalizados(self):
+        from .views import _tabla_grupo
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        g = c.grupos.first()
+        p = g.partidos.first()
+        p.resultado_local = 3
+        p.resultado_visitante = 0
+        p.estado = "finalizado"
+        p.save()
+        filas = _tabla_grupo(g)['posiciones']
+        self.assertEqual(filas[0]['equipo'].pk, p.equipo_local_id)
+        self.assertEqual((filas[0]['pts'], filas[0]['dg'], filas[0]['pj']), (3,3,1))
+        self.assertEqual(sum(f['pj'] for f in filas),2)
+        self.assertFalse(_tabla_grupo(g)['completa'])
+
+    def test_137_tabla_grupo_empate(self):
+        from .views import _tabla_grupo
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        c.refresh_from_db()
+
+        g = c.grupos.first()
+        g.partidos.update(
+            estado="finalizado",
+            resultado_local=1,
+            resultado_visitante=1
+        )
+
+        tabla = _tabla_grupo(g)
+
+        self.assertTrue(tabla['completa'])
+        self.assertTrue(all(
+            f['pts'] == 3
+            and f['empate_pendiente']
+            and not f['clasificado']
+            for f in tabla['posiciones']
+        ))
+
+    def test_138_tabla_grupos_api_publica(self):
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        self.client.logout()
+        datos = self.client.get(reverse("rankings_publicos"), {"campeonato":c.pk}).json()
+        self.assertEqual(len(datos['grupos']),2)
+        self.assertEqual(len(datos['grupos'][0]['posiciones']),4)
+        self.assertEqual(datos['rondas'],[])
+
+    def test_139_tabla_grupos_panel(self):
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        self.assertContains(self.client.get(reverse("campeonatos")), "Tabla de posiciones")
+
+
+    def preparar_eliminatorias_grupos(self):
+        c, url = self.fixture_grupos_prueba()
+        self.client.post(url)
+        for g in c.grupos.all():
+            for p in g.partidos.all():
+                p.estado = "finalizado"
+                p.resultado_local = 2 if p.equipo_local_id < p.equipo_visitante_id else 0
+                p.resultado_visitante = 2 if p.equipo_visitante_id < p.equipo_local_id else 0
+                p.save()
+        return c, reverse("generar_eliminatorias_grupos", args=[c.pk])
+
+    def test_140_eliminatorias_grupos(self):
+        c, url = self.preparar_eliminatorias_grupos()
+        self.client.post(url)
+        self.client.post(url)
+        ps = Partido.objects.filter(id_campeonato=c, ronda="semifinal")
+        self.assertEqual(ps.count(), 2)
+        self.assertEqual(len({e for p in ps for e in (p.equipo_local_id,p.equipo_visitante_id)}),4)
+        for p in ps:
+            self.assertNotEqual(IntegranteGrupo.objects.get(campeonato=c,equipo_id=p.equipo_local_id).grupo_id, IntegranteGrupo.objects.get(campeonato=c,equipo_id=p.equipo_visitante_id).grupo_id)
+
+    def test_141_eliminatorias_incompletas(self):
+        c, url = self.preparar_eliminatorias_grupos()
+        p = Partido.objects.filter(id_campeonato=c).first()
+        p.estado = "programado"
+        p.save()
+        self.client.post(url)
+        self.assertFalse(Partido.objects.filter(id_campeonato=c).exclude(ronda="grupos").exists())
+
+    def test_142_eliminatorias_igualdad(self):
+        c, url = self.preparar_eliminatorias_grupos()
+        Partido.objects.filter(id_campeonato=c).update(resultado_local=0,resultado_visitante=0)
+        self.client.post(url)
+        self.assertFalse(Partido.objects.filter(id_campeonato=c).exclude(ronda="grupos").exists())
+
+    def test_143_eliminatorias_permiso(self):
+        c, url = self.preparar_eliminatorias_grupos()
+        self.client.force_login(self.delegado)
+        self.client.post(url)
+        self.assertFalse(Partido.objects.filter(id_campeonato=c).exclude(ronda="grupos").exists())
+
+    def test_144_avance_eliminatorias_grupos(self):
+        from .views import _avanzar_copa
+        c, url = self.preparar_eliminatorias_grupos()
+        self.client.post(url)
+        for p in Partido.objects.filter(id_campeonato=c,ronda="semifinal"):
+            p.estado = "finalizado"
+            p.resultado_local = 2
+            p.save()
+            _avanzar_copa(p)
+        self.assertEqual(Partido.objects.filter(id_campeonato=c,ronda="final").count(),1)
+        self.assertEqual(Partido.objects.filter(id_campeonato=c,ronda="grupos").count(),12)
+
+
+    def test_145_mundial_api_clasificados(self):
+        c, url = self.preparar_eliminatorias_grupos()
+        self.client.logout()
+        d = self.client.get(reverse("rankings_publicos"), {"campeonato": c.pk}).json()
+        self.assertEqual(d["clasificados_por_grupo"], 2)
+        self.assertEqual(sum(f["clasificado"] for g in d["grupos"] for f in g["posiciones"]), 4)
+        self.assertEqual(d["rondas"], [])
+
+    def test_146_mundial_api_grupos_y_llaves(self):
+        c, url = self.preparar_eliminatorias_grupos()
+        self.client.post(url)
+        self.client.logout()
+        d = self.client.get(reverse("rankings_publicos"), {"campeonato": c.pk}).json()
+        self.assertEqual(len(d["grupos"]), 2)
+        self.assertEqual(len(d["rondas"]), 2)
+        self.assertEqual(len(d["rondas"][0]["encuentros"]), 2)
+        self.assertEqual(d["rondas"][1]["encuentros"][0]["local"], "Por definir")
+
+    def test_147_mundial_visualizacion_inicio(self):
+        self.client.logout()
+        self.assertContains(self.client.get(reverse("inicio_publico")), "Fase de grupos")
+        self.client.force_login(self.delegado)
+        self.assertContains(self.client.get(reverse("index")), "Fase de grupos")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("indexadmin")), "Fase de grupos")
+
+
+    def preparar_desempate(self):
+        c, url = self.preparar_eliminatorias_grupos()
+        Partido.objects.filter(id_campeonato=c).update(resultado_local=0, resultado_visitante=0)
+        return c, url
+
+    def test_148_desempate_persistente(self):
+        from .views import _tabla_grupo
+        c, url = self.preparar_desempate()
+        g = c.grupos.first()
+        ruta = reverse('resolver_desempate_grupo', args=[g.pk])
+        self.client.post(ruta)
+        g.refresh_from_db()
+        guardado = g.desempates
+        self.assertTrue(guardado)
+        tabla = _tabla_grupo(g)
+        self.assertEqual(sum(f['clasificado'] for f in tabla['posiciones']), 2)
+        self.assertFalse(tabla['pendientes'])
+        self.client.post(ruta)
+        g.refresh_from_db()
+        self.assertEqual(g.desempates, guardado)
+
+    def test_149_desempate_permiso(self):
+        c, url = self.preparar_desempate()
+        g = c.grupos.first()
+        self.client.force_login(self.delegado)
+        self.client.post(reverse('resolver_desempate_grupo', args=[g.pk]))
+        g.refresh_from_db()
+        self.assertEqual(g.desempates, {})
+
+    def test_150_desempate_incompleto(self):
+        c, url = self.preparar_desempate()
+        g = c.grupos.first()
+        g.partidos.update(estado='programado')
+        self.client.post(reverse('resolver_desempate_grupo', args=[g.pk]))
+        g.refresh_from_db()
+        self.assertEqual(g.desempates, {})
+
+    def test_151_desempate_genera_eliminatorias(self):
+        c, url = self.preparar_desempate()
+        for g in c.grupos.all():
+            self.client.post(reverse('resolver_desempate_grupo', args=[g.pk]))
+        self.client.post(url)
+        self.assertEqual(Partido.objects.filter(id_campeonato=c, ronda='semifinal').count(), 2)
+
+    def test_152_desempate_cambio_resultado(self):
+        from .views import _tabla_grupo
+        c, url = self.preparar_desempate()
+        g = c.grupos.first()
+        self.client.post(reverse('resolver_desempate_grupo', args=[g.pk]))
+        g.partidos.update(resultado_local=1, resultado_visitante=1)
+        g.refresh_from_db()
+        self.assertTrue(_tabla_grupo(g)['pendientes'])

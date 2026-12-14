@@ -794,7 +794,10 @@
                                                 Copa
                                             </span>
 
-                                        {% else %}
+                                        {% elif campeonato.tipo == "grupos" %}
+ <span class="text-purple-700 font-semibold text-xs">Copa con fase de grupos</span>
+ <p class="text-xs text-gray-500">{{ campeonato.equipos_por_grupo }} por grupo · {{ campeonato.clasificados_por_grupo }} clasifican</p>
+ {% else %}
 
                                             <span class="inline-flex items-center gap-2 rounded-full bg-blue-50 text-blue-700 px-3 py-1.5 text-xs font-semibold">
                                                 <i class="fa-solid fa-table-list"></i>
@@ -1186,6 +1189,42 @@
                 {% endfor %}
             </section>
 
+<section class="panel p-5 space-y-4" id="sorteo-grupos">
+<h2 class="text-xl font-bold"><i class="fa-solid fa-layer-group text-red-600"></i> Sorteo de grupos</h2>
+{% for copa in campeonatos %}{% if copa.tipo == 'grupos' %}
+<article class="border rounded-xl p-4 space-y-3">
+<h3 class="font-bold">{{ copa.nombre }}</h3>
+<p class="text-sm text-gray-600">{{ copa.equipos_por_grupo }} equipos por grupo · {{ copa.clasificados_por_grupo }} clasificados por grupo</p>
+{% if copa.grupos_guardados %}
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+{% for grupo in copa.grupos_guardados %}<div class="border rounded-lg p-3"><h4 class="font-bold mb-2">Grupo {{ grupo.nombre }}</h4><ul class="space-y-2">{% for integrante in grupo.integrantes.all %}<li class="text-sm">{{ integrante.equipo.nombre }}</li>{% endfor %}</ul></div>{% endfor %}
+</div><p class="text-sm text-gray-500">Sorteo confirmado.</p>
+{% for tabla in copa.tablas_grupos %}
+<div class="border rounded-xl p-3 space-y-2">
+<h4 class="font-bold">Tabla de posiciones · Grupo {{ tabla.nombre }}</h4>
+{% if tabla.sorteo_resuelto %}<p class="text-green-700 text-sm">Desempate por sorteo registrado.</p>{% endif %}
+{% if tabla.completa and tabla.pendientes and user.is_staff and not copa.eliminatorias_generadas and copa.estado != 'finalizado' %}
+<form method="post" action="{% url 'resolver_desempate_grupo' tabla.grupo_id %}" onsubmit="return confirm('¿Resolver todas las igualdades absolutas de este grupo por sorteo definitivo?');">{% csrf_token %}<button class="btn-primary">Resolver desempate por sorteo</button></form>
+{% endif %}
+<p class="text-xs text-gray-500">{{ tabla.jugados }} de {{ tabla.total }} partidos finalizados · {% if tabla.completa %}Fase completa{% else %}Clasificación provisional{% endif %}</p>
+<div style="overflow-x:auto"><table class="w-full text-xs text-left" style="min-width:580px"><thead class="bg-gray-100"><tr><th class="p-2">#</th><th>Equipo</th><th>PJ</th><th>PG</th><th>PE</th><th>PP</th><th>GF</th><th>GC</th><th>DG</th><th>Pts</th><th>FP</th></tr></thead><tbody>
+{% for f in tabla.posiciones %}<tr class="border-b {% if f.zona_clasificacion and not f.empate_pendiente %}bg-green-50{% endif %}"><td class="p-2">{{ f.posicion }}</td><td class="p-2">{{ f.equipo.nombre }} {% if f.empate_pendiente %}<span class="text-amber-700">(igualdad pendiente)</span>{% elif f.clasificado %}<span class="text-green-700">(clasificado)</span>{% elif tabla.completa %}<span class="text-gray-500">(eliminado)</span>{% elif f.zona_clasificacion %}<span class="text-green-700">(zona provisional)</span>{% endif %}</td><td>{{ f.pj }}</td><td>{{ f.pg }}</td><td>{{ f.pe }}</td><td>{{ f.pp }}</td><td>{{ f.gf }}</td><td>{{ f.gc }}</td><td>{{ f.dg }}</td><td class="font-bold">{{ f.pts }}</td><td>{{ f.disciplina }}</td></tr>{% endfor %}
+</tbody></table></div><p class="text-xs text-gray-500">Verde: zona de clasificación. FP: penalización disciplinaria (menor es mejor). Las igualdades absolutas requieren resolución antes de generar llaves.</p></div>
+{% endfor %}
+
+{% if copa.eliminatorias_generadas %}<p class="text-green-700 font-semibold">Eliminatorias generadas</p>
+{% elif copa.grupos_completos and user.is_staff and copa.estado != 'finalizado' %}<form method="post" action="{% url 'generar_eliminatorias_grupos' copa.pk %}" onsubmit="return confirm('¿Generar las llaves definitivas?');">{% csrf_token %}<button class="btn-primary">Generar eliminatorias</button></form>{% endif %}
+{% if copa.fixture_generado %}<a class="btn-edit" href="{% url 'campeonatos' %}?programacion={{ copa.pk }}#programacion">Consultar programación</a>
+{% elif user.is_staff and copa.estado != 'finalizado' %}<form method="post" action="{% url 'generar_fixture_grupos' copa.pk %}" onsubmit="return confirm('¿Generar el calendario de grupos?');">{% csrf_token %}<button class="btn-primary">Generar partidos por grupo</button></form>{% endif %}
+{% elif user.is_staff and copa.esta_completo and not copa.fixture_generado and copa.estado != 'finalizado' %}
+<form method="post" action="{% url 'sortear_grupos' copa.pk %}" onsubmit="return confirm('¿Confirmas el sorteo definitivo?');">{% csrf_token %}<button class="btn-primary" name="modo" value="sorteo">Sortear grupos automáticamente</button></form>
+<details><summary class="cursor-pointer font-semibold text-red-700">Asignar grupos manualmente</summary>
+<form method="post" action="{% url 'sortear_grupos' copa.pk %}" class="space-y-3 mt-3" onsubmit="return confirm('¿Confirmas la distribución definitiva?');">{% csrf_token %}
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">{% for grupo in copa.grupos_formulario %}<div class="border rounded-lg p-3 space-y-2"><h4 class="font-bold">Grupo {{ grupo.nombre }}</h4>{% for plaza in grupo.plazas %}<label class="block text-sm">Equipo {{ forloop.counter }}<select name="equipo" required class="input-field"><option value="">Seleccionar equipo</option>{% for equipo in copa.equipos_copa %}<option value="{{ equipo.pk }}">{{ equipo.nombre }}</option>{% endfor %}</select></label>{% endfor %}</div>{% endfor %}</div>
+<button class="btn-primary" name="modo" value="manual">Confirmar grupos</button></form></details>
+{% else %}<p class="text-sm text-gray-500">Sorteo pendiente.</p>{% endif %}
+</article>{% endif %}{% endfor %}</section>
+
 <section class="panel p-5 space-y-4" id="programacion">
 <h2 class="text-xl font-bold"><i class="fa-solid fa-calendar-days text-red-600"></i> Programación de partidos</h2>
 <form method="get" action="{% url 'campeonatos' %}#programacion" class="flex flex-wrap gap-3 items-end">
@@ -1195,7 +1234,7 @@
 <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
 {% for partido in pagina_programacion %}
 <article class="border rounded-xl p-4 space-y-2">
-<p class="text-xs text-gray-500">{{ partido.get_ronda_display|default:"Partido" }} {% if partido.jornada %} · Jornada {{ partido.jornada }}{% endif %} · {{ partido.get_estado_display }}</p>
+<p class="text-xs text-gray-500">{{ partido.get_ronda_display|default:"Partido" }} {% if partido.grupo_id %} · Grupo {{ partido.grupo.nombre }}{% endif %} {% if partido.jornada %} · Jornada {{ partido.jornada }}{% endif %} · {{ partido.get_estado_display }}</p>
 <h4 class="font-bold">{{ partido.equipo_local.nombre }} vs. {{ partido.equipo_visitante.nombre }}</h4>
 <p class="text-sm">Fecha: {{ partido.fecha|date:"d/m/Y" }} · Hora: {{ partido.hora|time:"H:i"|default:"Por asignar" }}</p>
 <p class="text-sm">Árbitro: {{ partido.arbitro|default:"Por asignar" }} · Cancha: {{ partido.cancha|default:"Por asignar" }}</p>

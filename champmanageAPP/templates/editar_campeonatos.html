@@ -410,6 +410,7 @@
                                     Copa
                                 </option>
 
+                                <option value="grupos" {% if campeonato.tipo == 'grupos' %}selected{% endif %}>Copa con fase de grupos</option>
                                 <option value="liga"
                                     {% if campeonato.tipo == 'liga' %}selected{% endif %}>
                                     Liga
@@ -417,11 +418,21 @@
                             </select>
 
                             <p class="text-xs text-gray-500 mt-2">
-                                Selecciona si la competencia será una Copa o una Liga.
+                                Selecciona Liga, Copa directa o Copa con fase de grupos.
                             </p>
                         </div>
 
-                        <!-- CANTIDAD DE EQUIPOS -->
+                        <div id="configGrupos" class="rounded-xl border border-gray-200 p-4 space-y-3" hidden>
+ <p class="font-semibold">Configuración de grupos</p>
+ <label class="form-label" for="equipos_por_grupo">Equipos por grupo</label>
+ <input class="input-field" type="number" id="equipos_por_grupo" name="equipos_por_grupo" min="3" max="8" value="{{ form.equipos_por_grupo.value|default_if_none:4|default:4 }}">
+ <label class="form-label" for="clasificados_por_grupo">Clasificados por grupo</label>
+ <input class="input-field" type="number" id="clasificados_por_grupo" name="clasificados_por_grupo" min="1" max="4" value="{{ form.clasificados_por_grupo.value|default_if_none:2|default:2 }}">
+ <p class="text-xs text-gray-500">Grupos de 3, 4, 6 u 8; clasifican 1, 2 o 4 por grupo. Total de clasificados: 2, 4, 8, 16 o 32.</p>
+ <p id="resumenGrupos" class="text-sm font-semibold"></p>
+</div>
+{% if form.errors %}<div class="text-red-700 text-sm">{{ form.errors }}</div>{% endif %}
+<!-- CANTIDAD DE EQUIPOS -->
                         <div>
                             <label for="cantidad_equipos" class="form-label">
                                 Cantidad de equipos *
@@ -638,5 +649,20 @@
     validarCantidadEquipos();
 </script>
 
+<script>
+(() => {
+ const tipo=document.getElementById('tipo'), n=document.getElementById('cantidad_equipos'), t=document.getElementById('equipos_por_grupo'), c=document.getElementById('clasificados_por_grupo');
+ function actualizar(){
+ const activo=tipo.value==='grupos'; document.getElementById('configGrupos').hidden=!activo;
+ t.disabled=c.disabled=!activo; t.setCustomValidity(''); c.setCustomValidity('');
+ if(!activo)return;
+ const N=Number(n.value), T=Number(t.value), C=Number(c.value), G=N/T, Q=G*C;
+ const ok=N>=6&&N<=64&&[3,4,6,8].includes(T)&&[1,2,4].includes(C)&&C<T&&Number.isInteger(G)&&G>=2&&[2,4,8,16,32].includes(Q);
+ c.setCustomValidity(ok?'':'Combinación de grupos y clasificados inválida.');
+ document.getElementById('resumenGrupos').textContent=ok?`${G} grupos · ${Q} clasificados · ${N*(T-1)/2+Q-1} partidos totales`:'Combinación inválida';
+ }
+ [tipo,n,t,c].forEach(e=>{e.addEventListener('input',actualizar);e.addEventListener('change',actualizar);}); actualizar();
+})();
+</script>
 </body>
 </html>

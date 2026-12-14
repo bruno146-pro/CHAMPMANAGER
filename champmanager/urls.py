@@ -45,6 +45,14 @@ urlpatterns = [
 
     path("campeonatos/<int:pk>/generar-llaves/", views.generar_llaves_copa, name="generar_llaves_copa"),
 
+    path("campeonatos/<int:pk>/sortear-grupos/", views.sortear_grupos, name="sortear_grupos"),
+
+    path("campeonatos/<int:pk>/generar-fixture-grupos/", views.generar_fixture_grupos, name="generar_fixture_grupos"),
+
+    path("campeonatos/<int:pk>/generar-eliminatorias/", views.generar_eliminatorias_grupos, name="generar_eliminatorias_grupos"),
+
+    path("campeonatos/grupos/<int:pk>/desempate/", views.resolver_desempate_grupo, name="resolver_desempate_grupo"),
+
     # SOLICITUDES DE INSCRIPCIÓN
     path(
         "campeonatos/<int:pk>/solicitar/",

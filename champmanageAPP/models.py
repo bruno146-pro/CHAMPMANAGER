@@ -20,6 +20,7 @@ class Campeonato(models.Model):
 
     TIPOS_CAMPEONATO = [
         ("copa", "Copa"),
+        ("grupos", "Copa con fase de grupos"),
         ("liga", "Liga"),
     ]
 
@@ -45,6 +46,9 @@ class Campeonato(models.Model):
     minutos_alargue = models.PositiveSmallIntegerField(default=15, validators=[MinValueValidator(1), MaxValueValidator(45)])
 
     cantidad_equipos = models.PositiveIntegerField(default=8)
+
+    equipos_por_grupo = models.PositiveSmallIntegerField(default=4, blank=True)
+    clasificados_por_grupo = models.PositiveSmallIntegerField(default=2, blank=True)
 
     fixture_generado = models.BooleanField(default=False)
 
@@ -120,6 +124,25 @@ class InscripcionEquipo(models.Model):
 
     def __str__(self):
         return f"{self.equipo} - {self.campeonato}"
+
+
+class GrupoCampeonato(models.Model):
+    desempates = models.JSONField(default=dict, blank=True)
+    campeonato = models.ForeignKey(Campeonato, on_delete=models.CASCADE, related_name="grupos")
+    nombre = models.CharField(max_length=4)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["campeonato", "nombre"], name="uq_grupo_campeonato_nombre")]
+        ordering = ["nombre"]
+
+
+class IntegranteGrupo(models.Model):
+    grupo = models.ForeignKey(GrupoCampeonato, on_delete=models.CASCADE, related_name="integrantes")
+    equipo = models.ForeignKey(Equipo, on_delete=models.PROTECT)
+    campeonato = models.ForeignKey(Campeonato, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["campeonato", "equipo"], name="uq_grupo_campeonato_equipo")]
 
 
 class SolicitudCampeonato(models.Model):
@@ -259,6 +282,7 @@ class Partido(models.Model):
         ("semifinal", "Semifinal"),
         ("final", "Final"),
         ("liga", "Liga"),
+        ("grupos", "Fase de grupos"),
     ]
 
     POSICIONES_SIGUIENTE = [
@@ -309,6 +333,8 @@ class Partido(models.Model):
         null=True,
         blank=True
     )
+
+    grupo = models.ForeignKey(GrupoCampeonato, on_delete=models.CASCADE, null=True, blank=True, related_name="partidos")
 
     es_vuelta = models.BooleanField(default=False)
 
