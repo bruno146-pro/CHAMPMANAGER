@@ -4779,3 +4779,20 @@ def descargar_evidencia(request, pk):
     respuesta["Content-Disposition"] = content_disposition_header(True, evidencia.nombre)
     respuesta["X-Content-Type-Options"] = "nosniff"
     return respuesta
+
+
+@login_required(login_url="login")
+@require_POST
+def eliminar_reclamacion(request, pk):
+    with transaction.atomic():
+        registros = Reclamacion.objects.select_for_update()
+        if not request.user.is_staff:
+            registros = registros.filter(usuario=request.user)
+        reclamo = get_object_or_404(registros, pk=pk)
+        if not request.user.is_staff and reclamo.estado != "pendiente":
+            return HttpResponse(status=403)
+        detalle = f"Reclamación #{reclamo.pk} eliminada (estado: {reclamo.estado})."
+        reclamo.delete()
+        _registrar_historial(request, "Reclamaciones", "Eliminar", detalle)
+    messages.success(request, "Reclamación y evidencias eliminadas correctamente.")
+    return redirect("reclamaciones")

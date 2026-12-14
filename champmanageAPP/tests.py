@@ -878,3 +878,56 @@ class PruebasChampmanager(TestCase):
 
     def test_90_reclamacion_anonimo(self):
         self.assertEqual(self.client.get(reverse("reclamaciones")).status_code,302)
+
+
+    def test_91_eliminar_reclamacion_propia_y_evidencias(self):
+        from .models import Reclamacion, EvidenciaReclamacion
+        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        e = EvidenciaReclamacion.objects.create(reclamacion=r, nombre="prueba.pdf", contenido=b"%PDF-", tipo="application/pdf")
+        self.client.force_login(self.delegado)
+        url = reverse("eliminar_reclamacion", args=[r.pk])
+        self.assertContains(self.client.get(reverse("reclamaciones")), url)
+        self.assertRedirects(self.client.post(url), reverse("reclamaciones"))
+        self.assertFalse(Reclamacion.objects.filter(pk=r.pk).exists())
+        self.assertFalse(EvidenciaReclamacion.objects.filter(pk=e.pk).exists())
+        self.assertTrue(HistorialActividad.objects.filter(usuario=self.delegado, modulo="Reclamaciones", accion="Eliminar", detalle__contains=f"#{r.pk}").exists())
+
+    def test_92_eliminar_reclamacion_ajena_bloqueado(self):
+        from .models import Reclamacion
+        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        self.client.force_login(self.otro_delegado)
+        self.assertEqual(self.client.post(reverse("eliminar_reclamacion", args=[r.pk])).status_code, 404)
+        self.assertTrue(Reclamacion.objects.filter(pk=r.pk).exists())
+
+    def test_93_delegado_no_elimina_resueltas(self):
+        from .models import Reclamacion
+        self.client.force_login(self.delegado)
+        for estado in ("aceptada", "rechazada"):
+            r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle", estado=estado)
+            url = reverse("eliminar_reclamacion", args=[r.pk])
+            self.assertNotContains(self.client.get(reverse("reclamaciones")), url)
+            self.assertEqual(self.client.post(url).status_code, 403)
+            self.assertTrue(Reclamacion.objects.filter(pk=r.pk).exists())
+
+    def test_94_admin_elimina_cualquier_estado(self):
+        from .models import Reclamacion
+        self.client.force_login(self.admin)
+        for estado in ("pendiente", "aceptada", "rechazada"):
+            r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle", estado=estado)
+            url = reverse("eliminar_reclamacion", args=[r.pk])
+            self.assertContains(self.client.get(reverse("reclamaciones")), url)
+            self.assertRedirects(self.client.post(url), reverse("reclamaciones"))
+            self.assertFalse(Reclamacion.objects.filter(pk=r.pk).exists())
+
+    def test_95_eliminar_reclamacion_requiere_login_post_y_csrf(self):
+        from .models import Reclamacion
+        from django.test import Client
+        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        url = reverse("eliminar_reclamacion", args=[r.pk])
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.client.force_login(self.delegado)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.delegado)
+        self.assertEqual(cliente.post(url).status_code, 403)
+        self.assertTrue(Reclamacion.objects.filter(pk=r.pk).exists())
