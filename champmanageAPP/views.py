@@ -4992,6 +4992,7 @@ def _registrar_historial(request, modulo, accion, detalle, objeto=None):
     if objeto is not None:
         detalle = f"{detalle} | {objeto}"
     HistorialActividad.objects.create(
+        administrador_propietario=obtener_propietario(request.user),
         usuario=request.user, nombre_usuario=request.user.get_username(),
         rol="Superadministrador" if request.user.is_superuser else "Administrador" if request.user.is_staff else "Delegado",
         modulo=modulo, accion=accion, detalle=str(detalle),
@@ -5002,7 +5003,8 @@ def _registrar_historial(request, modulo, accion, detalle, objeto=None):
 @never_cache
 @require_GET
 def historial_actividad(request):
-    registros = HistorialActividad.objects.all()
+    base = filtrar_por_propietario(HistorialActividad.objects.all(), request.user)
+    registros = base
     filtros = {k: request.GET.get(k, "").strip()[:150] for k in ("q", "modulo", "accion", "fecha")}
     if filtros["q"]:
         registros = registros.filter(Q(nombre_usuario__icontains=filtros["q"]) | Q(detalle__icontains=filtros["q"]))
@@ -5021,8 +5023,8 @@ def historial_actividad(request):
     return render(request, "Indexadmin.html", {
         "modo_historial": True, "historial": pagina, "filtros": filtros,
         "parametros": parametros.urlencode(),
-        "modulos_historial": HistorialActividad.objects.order_by("modulo").values_list("modulo", flat=True).distinct(),
-        "acciones_historial": HistorialActividad.objects.order_by("accion").values_list("accion", flat=True).distinct(),
+        "modulos_historial": base.order_by("modulo").values_list("modulo", flat=True).distinct(),
+        "acciones_historial": base.order_by("accion").values_list("accion", flat=True).distinct(),
     })
 
 
@@ -5328,8 +5330,10 @@ def asociar_delegado(request):
         raise Http404
     if Equipo.objects.filter(usuario_delegado=usuario).exclude(administrador_propietario=propietario).exists():
         raise Http404
-    perfil.administrador_propietario = propietario
-    perfil.save(update_fields=["administrador_propietario"])
+    if perfil.administrador_propietario_id is None:
+        perfil.administrador_propietario = propietario
+        perfil.save(update_fields=["administrador_propietario"])
+        _registrar_historial(request, "Permisos administrativos", "Asociar delegado", f"usuario_id={usuario.pk}")
     messages.success(request, "Delegado asociado correctamente.")
     return redirect("admin_panel")
 

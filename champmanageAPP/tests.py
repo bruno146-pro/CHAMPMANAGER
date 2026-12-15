@@ -1833,3 +1833,44 @@ class PruebasPermisosAdministrativos(TestCase):
     def test_auditoria_ascenso(self):
         self.cambiar(self.a, self.hans, "ascender")
         self.assertTrue(HistorialActividad.objects.filter(administrador_propietario=self.a, usuario=self.a, accion="Ascender administrador", detalle=f"usuario_id={self.hans.pk}").exists())
+
+
+class PruebasAuditoriaPropietario(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = User.objects.create_user(username="auditoria_a", is_staff=True, is_superuser=True)
+        cls.b = User.objects.create_user(username="auditoria_b", is_staff=True, is_superuser=True)
+        cls.asociado = User.objects.create_user(username="auditoria_asociado", is_staff=True)
+        PerfilUsuario.objects.create(usuario=cls.asociado, administrador_propietario=cls.a, rol="administrador")
+        cls.libre = User.objects.create_user(username="auditoria_libre")
+        PerfilUsuario.objects.create(usuario=cls.libre)
+        for propietario, modulo in ((cls.a, "Modulo A"), (cls.b, "Modulo B"), (None, "Sin propietario")):
+            HistorialActividad.objects.create(administrador_propietario=propietario, usuario=propietario, nombre_usuario="prueba", rol="Administrador", modulo=modulo, accion=modulo, detalle=modulo)
+
+    def test_historial_propietario(self):
+        self.client.force_login(self.a)
+        r = self.client.get(reverse("historial_actividad"))
+        self.assertEqual([x.modulo for x in r.context["historial"]], ["Modulo A"])
+        self.assertEqual(list(r.context["modulos_historial"]), ["Modulo A"])
+        self.assertEqual(list(r.context["acciones_historial"]), ["Modulo A"])
+
+    def test_historial_asociado(self):
+        self.client.force_login(self.asociado)
+        r = self.client.get(reverse("historial_actividad"))
+        self.assertEqual([x.modulo for x in r.context["historial"]], ["Modulo A"])
+
+    def test_busqueda_no_revela_ajenos(self):
+        self.client.force_login(self.a)
+        r = self.client.get(reverse("historial_actividad"), {"q": "Modulo B"})
+        self.assertEqual(len(r.context["historial"]), 0)
+
+    def test_asociacion_registra_actor_y_propietario(self):
+        self.client.force_login(self.asociado)
+        self.client.post(reverse("asociar_delegado"), {"username": self.libre.username})
+        self.assertTrue(HistorialActividad.objects.filter(administrador_propietario=self.a, usuario=self.asociado, accion="Asociar delegado", detalle=f"usuario_id={self.libre.pk}", fecha__isnull=False).exists())
+
+    def test_asociacion_repetida_no_duplica_historial(self):
+        self.client.force_login(self.a)
+        for _ in range(2):
+            self.client.post(reverse("asociar_delegado"), {"username": self.libre.username})
+        self.assertEqual(HistorialActividad.objects.filter(administrador_propietario=self.a, accion="Asociar delegado", detalle=f"usuario_id={self.libre.pk}").count(), 1)
