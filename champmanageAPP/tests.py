@@ -1738,3 +1738,40 @@ class PruebasAislamientoRecursos(TestCase):
         self.assertIsNone(self.partido.arbitro_id)
         self.assertIsNone(self.partido.cancha_id)
         self.assertEqual(self.partido.hora, time(15,0))
+
+
+class PruebasGestionUsuarios(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = User.objects.create_user(username="gestion_a", is_staff=True, is_superuser=True)
+        cls.b = User.objects.create_user(username="gestion_b", is_staff=True, is_superuser=True)
+        cls.libre = User.objects.create_user(username="gestion_libre")
+        PerfilUsuario.objects.create(usuario=cls.libre)
+        cls.ajeno = User.objects.create_user(username="gestion_ajeno")
+        PerfilUsuario.objects.create(usuario=cls.ajeno, administrador_propietario=cls.b)
+        Equipo.objects.create(nombre="Equipo privado B", delegado="Prueba", administrador_propietario=cls.b)
+
+    def test_asociar_libre(self):
+        self.client.force_login(self.a)
+        self.assertEqual(self.client.post(reverse("asociar_delegado"), {"username":self.libre.username}).status_code, 302)
+        self.assertEqual(PerfilUsuario.objects.get(usuario=self.libre).administrador_propietario_id, self.a.pk)
+
+    def test_no_transferir_ajeno(self):
+        self.client.force_login(self.a)
+        self.assertEqual(self.client.post(reverse("asociar_delegado"), {"username":self.ajeno.username}).status_code, 404)
+        self.assertEqual(PerfilUsuario.objects.get(usuario=self.ajeno).administrador_propietario_id, self.b.pk)
+
+    def test_panel_aislado(self):
+        self.client.force_login(self.a)
+        r = self.client.get(reverse("admin_panel"))
+        self.assertEqual(r.context["total_equipos"], 0)
+        self.assertNotContains(r, self.ajeno.username)
+
+    def test_delegado_no_asocia(self):
+        self.client.force_login(self.libre)
+        self.client.post(reverse("asociar_delegado"), {"username":self.ajeno.username})
+        self.assertEqual(PerfilUsuario.objects.get(usuario=self.ajeno).administrador_propietario_id, self.b.pk)
+
+    def test_no_asociar_propietario(self):
+        self.client.force_login(self.a)
+        self.assertEqual(self.client.post(reverse("asociar_delegado"), {"username":self.b.username}).status_code, 404)

@@ -4101,12 +4101,20 @@ def eliminar_sancion(request, pk):
 def panel_admin(request):
     """Panel administrativo con resumen y próximos partidos."""
 
-    total_campeonatos = Campeonato.objects.count()
-    total_equipos = Equipo.objects.count()
-    total_jugadores = Jugador.objects.count()
-    total_partidos = Partido.objects.count()
+    propietario = obtener_propietario(request.user)
+    if propietario is None:
+        raise Http404
+    campeonatos = Campeonato.objects.filter(administrador_propietario=propietario)
+    equipos = Equipo.objects.filter(administrador_propietario=propietario)
+    jugadores = Jugador.objects.filter(id_equipo__in=equipos)
+    partidos = partidos_permitidos(request.user)
+    estadisticas = Estadistica.objects.filter(id_partido__in=partidos, id_jugador__in=jugadores)
+    total_campeonatos = campeonatos.count()
+    total_equipos = equipos.count()
+    total_jugadores = jugadores.count()
+    total_partidos = partidos.count()
 
-    resumen = Estadistica.objects.aggregate(
+    resumen = estadisticas.aggregate(
         total_goles=Sum("goles"),
         total_asistencias=Sum("asistencias"),
         total_amarillas=Sum("tarjetas_amarillas"),
@@ -4119,7 +4127,7 @@ def panel_admin(request):
     total_rojas = resumen["total_rojas"] or 0
 
     ultimos_partidos = (
-        Partido.objects
+        partidos
         .select_related(
             "equipo_local",
             "equipo_visitante",
@@ -4131,7 +4139,7 @@ def panel_admin(request):
     hoy = timezone.localdate()
 
     proximos_partidos = (
-        Partido.objects
+        partidos
         .filter(fecha__gte=hoy)
         .select_related(
             "equipo_local",
@@ -4142,7 +4150,7 @@ def panel_admin(request):
     )
 
     goleadores = (
-        Estadistica.objects
+        estadisticas
         .values(
             "id_jugador",
             "id_jugador__nombre",
@@ -4154,13 +4162,13 @@ def panel_admin(request):
     )
 
     equipos_destacados = (
-        Equipo.objects
+        equipos
         .annotate(total_jugadores=Count("jugador"))
         .order_by("-total_jugadores", "nombre")[:5]
     )
 
     campeonatos_recientes = (
-        Campeonato.objects
+        campeonatos
         .order_by("-fecha_inicio")[:5]
     )
 
@@ -4215,6 +4223,9 @@ def panel_admin(request):
         })
 
     contexto = {
+        "propietario": propietario,
+        "usuarios_administrados": User.objects.filter(perfil__administrador_propietario=propietario, is_superuser=False).order_by("username"),
+
         "total_campeonatos": total_campeonatos,
         "total_equipos": total_equipos,
         "total_jugadores": total_jugadores,
@@ -5298,3 +5309,23 @@ def eliminar_reclamacion(request, pk):
         _registrar_historial(request, "Reclamaciones", "Eliminar", detalle)
     messages.success(request, "Reclamación y evidencias eliminadas correctamente.")
     return redirect("reclamaciones")
+
+
+@admin_required
+@require_POST
+@transaction.atomic
+def asociar_delegado(request):
+    propietario = obtener_propietario(request.user)
+    if propietario is None:
+        raise Http404
+    nombre = request.POST.get("username", "").strip()
+    usuario = get_object_or_404(User.objects.select_for_update(), username=nombre, is_active=True, is_staff=False, is_superuser=False)
+    perfil = get_object_or_404(PerfilUsuario.objects.select_for_update(), usuario=usuario, rol="delegado")
+    if perfil.administrador_propietario_id not in (None, propietario.pk):
+        raise Http404
+    if Equipo.objects.filter(usuario_delegado=usuario).exclude(administrador_propietario=propietario).exists():
+        raise Http404
+    perfil.administrador_propietario = propietario
+    perfil.save(update_fields=["administrador_propietario"])
+    messages.success(request, "Delegado asociado correctamente.")
+    return redirect("admin_panel")

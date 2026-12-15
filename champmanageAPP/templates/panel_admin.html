@@ -42,6 +42,7 @@
 
         .sidebar {
             background: var(--navy);
+            overflow-y: auto;
         }
 
         .sidebar-link {
@@ -395,6 +396,23 @@
 
         <div class="space-y-8 p-5 sm:p-8">
 
+            <section class="panel p-5" id="usuarios">
+                <h3 class="section-title">Gestión de usuarios</h3>
+                <p class="text-sm text-slate-500 mt-2">Administración: {{ propietario.username }}</p>
+                {% for message in messages %}<p class="mt-2 text-sm" role="status">{{ message }}</p>{% endfor %}
+                <form method="post" action="{% url 'asociar_delegado' %}" class="mt-4 flex flex-wrap gap-2 items-end">
+                    {% csrf_token %}
+                    <label class="flex-1 text-sm font-bold">Nombre de usuario registrado
+                        <input class="field mt-1" name="username" required maxlength="150" autocomplete="off">
+                    </label>
+                    <button class="rounded-lg bg-red-600 px-4 py-3 text-white font-bold" type="submit">Asociar delegado</button>
+                </form>
+                <div class="mt-4 divide-y divide-slate-100">
+                {% for cuenta in usuarios_administrados %}
+                    <div class="flex justify-between gap-3 py-3"><span>{{ cuenta.username }}</span><span>{% if cuenta.is_staff %}Administrador{% else %}Delegado{% endif %}{% if not cuenta.is_active %} (inactivo){% endif %}</span></div>
+                {% empty %}<p class="py-3 text-sm text-slate-500">No hay usuarios asociados.</p>{% endfor %}
+                </div>
+            </section>
             <!-- ALERTAS ADMINISTRATIVAS -->
             {% if alertas %}
 
