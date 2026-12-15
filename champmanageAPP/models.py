@@ -7,6 +7,15 @@ from django.contrib.auth.models import User
 
 class Campeonato(models.Model):
 
+    administrador_propietario = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+"
+    )
+
+
     id_campeonato = models.AutoField(primary_key=True)
 
     nombre = models.CharField(max_length=100)
@@ -68,6 +77,15 @@ class Campeonato(models.Model):
 
 
 class Equipo(models.Model):
+
+    administrador_propietario = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+"
+    )
+
 
     id_equipo = models.AutoField(primary_key=True)
     nombre = models.CharField(max_length=100)
@@ -216,6 +234,15 @@ class Jugador(models.Model):
 
 class Arbitro(models.Model):
 
+    administrador_propietario = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+"
+    )
+
+
     id_arbitro = models.AutoField(primary_key=True)
 
     nombre = models.CharField(max_length=80)
@@ -240,6 +267,15 @@ class Arbitro(models.Model):
 
 
 class Cancha(models.Model):
+
+    administrador_propietario = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+"
+    )
+
 
     id_cancha = models.AutoField(primary_key=True)
 
@@ -565,6 +601,15 @@ class Estadistica(models.Model):
 
 class PerfilUsuario(models.Model):
 
+    administrador_propietario = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="usuarios_administrados"
+    )
+
+
     ROLES = [
         ("delegado", "Delegado"),
         ("administrador", "Administrador"),
@@ -634,6 +679,15 @@ class LanzamientoPenal(models.Model):
         return f"{self.jugador} - {resultado}"
 
 class HistorialActividad(models.Model):
+
+    administrador_propietario = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+"
+    )
+
     usuario = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     nombre_usuario = models.CharField(max_length=150)
     rol = models.CharField(max_length=30)
@@ -659,6 +713,15 @@ class EscudoEquipo(models.Model):
 
 
 class Reclamacion(models.Model):
+
+    administrador_propietario = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+"
+    )
+
     usuario = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="reclamaciones")
     titulo = models.CharField(max_length=150)
     descripcion = models.TextField(max_length=5000)
