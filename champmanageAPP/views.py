@@ -4222,9 +4222,12 @@ def panel_admin(request):
             "accion": "Crear partido",
         })
 
+    usuarios_administrados = list(User.objects.filter(perfil__administrador_propietario=propietario, is_superuser=False).order_by("username"))
+    for cuenta in usuarios_administrados:
+        cuenta.puede_revocar = cuenta.is_staff and cuenta.pk != request.user.pk and _puede_revocar_admin(request.user, propietario, cuenta)
     contexto = {
         "propietario": propietario,
-        "usuarios_administrados": User.objects.filter(perfil__administrador_propietario=propietario, is_superuser=False).order_by("username"),
+        "usuarios_administrados": usuarios_administrados,
 
         "total_campeonatos": total_campeonatos,
         "total_equipos": total_equipos,
@@ -5328,4 +5331,55 @@ def asociar_delegado(request):
     perfil.administrador_propietario = propietario
     perfil.save(update_fields=["administrador_propietario"])
     messages.success(request, "Delegado asociado correctamente.")
+    return redirect("admin_panel")
+
+
+# El historial de ascensos conserva el identificador estable del destinatario.
+def _puede_revocar_admin(actor, propietario, cuenta):
+    if cuenta.is_superuser or cuenta.pk == actor.pk:
+        return False
+    if actor.pk == propietario.pk:
+        return True
+    ultimo = HistorialActividad.objects.filter(
+        administrador_propietario=propietario, modulo="Permisos administrativos",
+        accion="Ascender administrador", detalle=f"usuario_id={cuenta.pk}"
+    ).order_by("-fecha", "-pk").first()
+    return ultimo is not None and ultimo.usuario_id == actor.pk
+
+
+@admin_required
+@require_POST
+@transaction.atomic
+def gestionar_permiso_administrador(request, pk):
+    propietario = obtener_propietario(request.user)
+    if propietario is None:
+        raise Http404
+    # Serializar cambios de permisos dentro de una misma administración.
+    User.objects.select_for_update().get(pk=propietario.pk)
+    actor = User.objects.get(pk=request.user.pk)
+    if not actor.is_active or not actor.is_staff or obtener_propietario(actor) != propietario:
+        raise Http404
+    cuenta = get_object_or_404(User.objects.select_for_update(), pk=pk, is_superuser=False)
+    perfil = get_object_or_404(PerfilUsuario.objects.select_for_update(), usuario=cuenta, administrador_propietario=propietario)
+    if cuenta.pk == actor.pk:
+        raise Http404
+    accion = request.POST.get("accion")
+    if accion == "ascender" and cuenta.is_active and not cuenta.is_staff and perfil.rol == "delegado":
+        cuenta.is_staff = True
+        perfil.rol = "administrador"
+        evento = "Ascender administrador"
+    elif accion == "revocar" and cuenta.is_staff and _puede_revocar_admin(actor, propietario, cuenta):
+        cuenta.is_staff = False
+        perfil.rol = "delegado"
+        evento = "Revocar administrador"
+    else:
+        raise Http404
+    cuenta.save(update_fields=["is_staff"])
+    perfil.save(update_fields=["rol"])
+    HistorialActividad.objects.create(
+        administrador_propietario=propietario, usuario=actor,
+        nombre_usuario=actor.get_username(), rol="Superadministrador" if actor.is_superuser else "Administrador",
+        modulo="Permisos administrativos", accion=evento, detalle=f"usuario_id={cuenta.pk}"
+    )
+    messages.success(request, f"Permisos actualizados para {cuenta.username}.")
     return redirect("admin_panel")

@@ -1775,3 +1775,61 @@ class PruebasGestionUsuarios(TestCase):
     def test_no_asociar_propietario(self):
         self.client.force_login(self.a)
         self.assertEqual(self.client.post(reverse("asociar_delegado"), {"username":self.b.username}).status_code, 404)
+
+
+class PruebasPermisosAdministrativos(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = User.objects.create_user(username="permisos_a", is_staff=True, is_superuser=True)
+        cls.b = User.objects.create_user(username="permisos_b", is_staff=True, is_superuser=True)
+        cls.hans = User.objects.create_user(username="permisos_hans")
+        cls.otro = User.objects.create_user(username="permisos_otro")
+        cls.ajeno = User.objects.create_user(username="permisos_ajeno")
+        for cuenta, propietario in ((cls.hans, cls.a), (cls.otro, cls.a), (cls.ajeno, cls.b)):
+            PerfilUsuario.objects.create(usuario=cuenta, administrador_propietario=propietario)
+
+    def cambiar(self, actor, cuenta, accion):
+        self.client.force_login(actor)
+        return self.client.post(reverse("gestionar_permiso_administrador", args=[cuenta.pk]), {"accion": accion})
+
+    def test_ascenso_propietario(self):
+        self.assertEqual(self.cambiar(self.a, self.hans, "ascender").status_code, 302)
+        self.hans.refresh_from_db()
+        self.assertTrue(self.hans.is_staff)
+        self.assertFalse(self.hans.is_superuser)
+        self.assertEqual(self.hans.perfil.rol, "administrador")
+        self.assertEqual(self.hans.perfil.administrador_propietario_id, self.a.pk)
+
+    def test_asociado_asciende_y_revoca(self):
+        self.cambiar(self.a, self.hans, "ascender")
+        self.assertEqual(self.cambiar(self.hans, self.otro, "ascender").status_code, 302)
+        self.assertEqual(self.cambiar(self.hans, self.otro, "revocar").status_code, 302)
+        self.otro.refresh_from_db()
+        self.assertFalse(self.otro.is_staff)
+        self.assertEqual(self.otro.perfil.rol, "delegado")
+
+    def test_no_revoca_ascendido_por_otro(self):
+        self.cambiar(self.a, self.hans, "ascender")
+        self.cambiar(self.a, self.otro, "ascender")
+        self.assertEqual(self.cambiar(self.hans, self.otro, "revocar").status_code, 404)
+
+    def test_propietario_revoca_cualquier_asociado(self):
+        self.cambiar(self.a, self.hans, "ascender")
+        self.cambiar(self.hans, self.otro, "ascender")
+        self.assertEqual(self.cambiar(self.a, self.otro, "revocar").status_code, 302)
+
+    def test_no_revocar_propietario(self):
+        self.cambiar(self.a, self.hans, "ascender")
+        self.assertEqual(self.cambiar(self.hans, self.a, "revocar").status_code, 404)
+
+    def test_no_ascender_ajeno(self):
+        self.assertEqual(self.cambiar(self.a, self.ajeno, "ascender").status_code, 404)
+
+    def test_delegado_no_asciende(self):
+        self.cambiar(self.hans, self.otro, "ascender")
+        self.otro.refresh_from_db()
+        self.assertFalse(self.otro.is_staff)
+
+    def test_auditoria_ascenso(self):
+        self.cambiar(self.a, self.hans, "ascender")
+        self.assertTrue(HistorialActividad.objects.filter(administrador_propietario=self.a, usuario=self.a, accion="Ascender administrador", detalle=f"usuario_id={self.hans.pk}").exists())

@@ -409,7 +409,14 @@
                 </form>
                 <div class="mt-4 divide-y divide-slate-100">
                 {% for cuenta in usuarios_administrados %}
-                    <div class="flex justify-between gap-3 py-3"><span>{{ cuenta.username }}</span><span>{% if cuenta.is_staff %}Administrador{% else %}Delegado{% endif %}{% if not cuenta.is_active %} (inactivo){% endif %}</span></div>
+                    <div class="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <span>{{ cuenta.username }}</span><span>{% if cuenta.is_staff %}Administrador{% else %}Delegado{% endif %}{% if not cuenta.is_active %} (inactivo){% endif %}</span>
+                        {% if cuenta.puede_revocar %}
+                        <form method="post" action="{% url 'gestionar_permiso_administrador' cuenta.pk %}" onsubmit="return confirm('¿Revocar permisos administrativos?');">{% csrf_token %}<input type="hidden" name="accion" value="revocar"><button class="rounded-lg bg-red-600 px-3 py-2 text-white" type="submit">Revocar permisos</button></form>
+                        {% elif not cuenta.is_staff and cuenta.is_active %}
+                        <form method="post" action="{% url 'gestionar_permiso_administrador' cuenta.pk %}" onsubmit="return confirm('¿Ascender a administrador?');">{% csrf_token %}<input type="hidden" name="accion" value="ascender"><button class="rounded-lg bg-blue-700 px-3 py-2 text-white" type="submit">Ascender</button></form>
+                        {% endif %}
+                    </div>
                 {% empty %}<p class="py-3 text-sm text-slate-500">No hay usuarios asociados.</p>{% endfor %}
                 </div>
             </section>

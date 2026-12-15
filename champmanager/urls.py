@@ -30,6 +30,7 @@ urlpatterns = [
 
     # PANEL PERSONALIZADO
     path("panel/", views.panel_admin, name="admin_panel"),
+    path("panel/usuarios/<int:pk>/permisos/", views.gestionar_permiso_administrador, name="gestionar_permiso_administrador"),
     path("panel/asociar-delegado/", views.asociar_delegado, name="asociar_delegado"),
 
     path("campeonatos/partidos/<int:pk>/configurar/", views.configurar_partido, name="configurar_partido"),
