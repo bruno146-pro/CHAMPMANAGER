@@ -840,7 +840,7 @@ class PruebasChampmanager(TestCase):
 
     def test_86_reclamacion_privacidad(self):
         from .models import Reclamacion, EvidenciaReclamacion
-        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Privado123", descripcion="Detalle")
+        r = Reclamacion.objects.create(administrador_propietario=self.admin, usuario=self.delegado, titulo="Privado123", descripcion="Detalle")
         e = EvidenciaReclamacion.objects.create(reclamacion=r, nombre="prueba.pdf", contenido=b"%PDF-", tipo="application/pdf")
         self.client.force_login(self.otro_delegado)
         self.assertNotContains(self.client.get(reverse("reclamaciones")), "Privado123")
@@ -850,7 +850,7 @@ class PruebasChampmanager(TestCase):
 
     def test_87_reclamacion_resolver(self):
         from .models import Reclamacion
-        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        r = Reclamacion.objects.create(administrador_propietario=self.admin, usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
         url = reverse("resolver_reclamacion", args=[r.pk])
         self.client.force_login(self.delegado)
         self.client.post(url, {"estado":"aceptada", "respuesta":"Motivo"})
@@ -887,7 +887,7 @@ class PruebasChampmanager(TestCase):
 
     def test_91_eliminar_reclamacion_propia_y_evidencias(self):
         from .models import Reclamacion, EvidenciaReclamacion
-        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        r = Reclamacion.objects.create(administrador_propietario=self.admin, usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
         e = EvidenciaReclamacion.objects.create(reclamacion=r, nombre="prueba.pdf", contenido=b"%PDF-", tipo="application/pdf")
         self.client.force_login(self.delegado)
         url = reverse("eliminar_reclamacion", args=[r.pk])
@@ -899,7 +899,7 @@ class PruebasChampmanager(TestCase):
 
     def test_92_eliminar_reclamacion_ajena_bloqueado(self):
         from .models import Reclamacion
-        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        r = Reclamacion.objects.create(administrador_propietario=self.admin, usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
         self.client.force_login(self.otro_delegado)
         self.assertEqual(self.client.post(reverse("eliminar_reclamacion", args=[r.pk])).status_code, 404)
         self.assertTrue(Reclamacion.objects.filter(pk=r.pk).exists())
@@ -908,7 +908,7 @@ class PruebasChampmanager(TestCase):
         from .models import Reclamacion
         self.client.force_login(self.delegado)
         for estado in ("aceptada", "rechazada"):
-            r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle", estado=estado)
+            r = Reclamacion.objects.create(administrador_propietario=self.admin, usuario=self.delegado, titulo="Prueba", descripcion="Detalle", estado=estado)
             url = reverse("eliminar_reclamacion", args=[r.pk])
             self.assertNotContains(self.client.get(reverse("reclamaciones")), url)
             self.assertEqual(self.client.post(url).status_code, 403)
@@ -918,7 +918,7 @@ class PruebasChampmanager(TestCase):
         from .models import Reclamacion
         self.client.force_login(self.admin)
         for estado in ("pendiente", "aceptada", "rechazada"):
-            r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle", estado=estado)
+            r = Reclamacion.objects.create(administrador_propietario=self.admin, usuario=self.delegado, titulo="Prueba", descripcion="Detalle", estado=estado)
             url = reverse("eliminar_reclamacion", args=[r.pk])
             self.assertContains(self.client.get(reverse("reclamaciones")), url)
             self.assertRedirects(self.client.post(url), reverse("reclamaciones"))
@@ -927,7 +927,7 @@ class PruebasChampmanager(TestCase):
     def test_95_eliminar_reclamacion_requiere_login_post_y_csrf(self):
         from .models import Reclamacion
         from django.test import Client
-        r = Reclamacion.objects.create(usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
+        r = Reclamacion.objects.create(administrador_propietario=self.admin, usuario=self.delegado, titulo="Prueba", descripcion="Detalle")
         url = reverse("eliminar_reclamacion", args=[r.pk])
         self.assertEqual(self.client.post(url).status_code, 302)
         self.client.force_login(self.delegado)
@@ -1890,3 +1890,44 @@ class PruebasCierreDjangoAdmin(TestCase):
 
     def test_admin_global_no_disponible_anonimo(self):
         self.assertEqual(self.client.get("/admin/").status_code, 404)
+
+
+class PruebasSeguridadFinal(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from .models import Reclamacion, EvidenciaReclamacion
+        cls.a = User.objects.create_superuser(username="seguridad_a", password="Prueba12345")
+        cls.b = User.objects.create_superuser(username="seguridad_b", password="Prueba12345")
+        cls.d = User.objects.create_user(username="seguridad_delegado")
+        PerfilUsuario.objects.create(usuario=cls.d, administrador_propietario=cls.b)
+        cls.c = Campeonato.objects.create(administrador_propietario=cls.b, nombre="Torneo ajeno", tipo="liga", cantidad_equipos=2, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=30))
+        cls.r = Reclamacion.objects.create(administrador_propietario=cls.b, usuario=cls.d, titulo="Reclamo ajeno", descripcion="Detalle")
+        cls.e = EvidenciaReclamacion.objects.create(reclamacion=cls.r, nombre="prueba.pdf", contenido=b"%PDF-", tipo="application/pdf")
+
+    def test_inicio_aislado(self):
+        self.client.force_login(self.a)
+        r = self.client.get(reverse("indexadmin"))
+        self.assertEqual(r.context["total_campeonatos"], 0)
+
+    def test_ranking_privado_aislado(self):
+        self.client.force_login(self.a)
+        self.assertEqual(self.client.get(reverse("rankings_privados")).json()["campeonatos"], [])
+        self.assertEqual(self.client.get(reverse("rankings_publicos"), {"campeonato": self.c.pk}).status_code, 200)
+
+    def test_reclamo_ajeno(self):
+        self.client.force_login(self.a)
+        self.assertNotContains(self.client.get(reverse("reclamaciones")), "Reclamo ajeno")
+        self.assertEqual(self.client.post(reverse("resolver_reclamacion", args=[self.r.pk]), {"estado":"aceptada", "respuesta":"Prueba"}).status_code, 404)
+        self.assertEqual(self.client.post(reverse("eliminar_reclamacion", args=[self.r.pk])).status_code, 404)
+
+    def test_evidencia_ajena(self):
+        self.client.force_login(self.a)
+        self.assertEqual(self.client.get(reverse("descargar_evidencia", args=[self.e.pk])).status_code, 404)
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.get(reverse("descargar_evidencia", args=[self.e.pk])).status_code, 200)
+
+    def test_reclamo_nuevo_propietario(self):
+        from .models import Reclamacion
+        self.client.force_login(self.d)
+        self.client.post(reverse("reclamaciones"), {"titulo":"Nuevo", "descripcion":"Detalle"})
+        self.assertTrue(Reclamacion.objects.filter(titulo="Nuevo", administrador_propietario=self.b).exists())

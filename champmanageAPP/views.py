@@ -52,12 +52,12 @@ def admin_required(vista):
     @login_required(login_url="login")
     def comprobar_permisos(request, *args, **kwargs):
 
-        if not request.user.is_staff:
+        if not request.user.is_staff or obtener_propietario(request.user) is None:
             messages.error(
                 request,
                 "No tienes permisos para acceder a esa sección."
             )
-            return redirect("index")
+            return redirect("index") if not request.user.is_staff else HttpResponse(status=403)
 
         return vista(request, *args, **kwargs)
 
@@ -308,23 +308,29 @@ def _total_equipos_inscritos(campeonato):
 # CONTEXTO DEL INICIO
 # =========================================================
 
-def _contexto_inicio():
+def _contexto_inicio(usuario):
     """Prepara los datos generales para los paneles de inicio."""
 
-    resumen = Estadistica.objects.aggregate(
+    campeonatos = filtrar_por_propietario(Campeonato.objects.all(), usuario)
+    equipos = _equipos_permitidos(usuario)
+    jugadores = Jugador.objects.filter(id_equipo__in=equipos)
+    partidos = partidos_permitidos(usuario)
+    estadisticas = Estadistica.objects.filter(id_partido__in=partidos, id_jugador__in=jugadores)
+
+    resumen = estadisticas.aggregate(
         total_goles=Sum("goles"),
         total_asistencias=Sum("asistencias"),
     )
 
     total_jugadores_estadisticas = (
-        Estadistica.objects
+        estadisticas
         .values("id_jugador")
         .distinct()
         .count()
     )
 
     goleadores = (
-        Estadistica.objects
+        estadisticas
         .values(
             "id_jugador",
             "id_jugador__nombre",
@@ -337,7 +343,7 @@ def _contexto_inicio():
     )
 
     asistidores = (
-        Estadistica.objects
+        estadisticas
         .values(
             "id_jugador",
             "id_jugador__nombre",
@@ -350,7 +356,7 @@ def _contexto_inicio():
     )
 
     sanciones_registradas = (
-        Estadistica.objects
+        estadisticas
         .select_related("id_jugador", "id_partido")
         .filter(
             Q(tarjetas_amarillas__gt=0)
@@ -363,21 +369,21 @@ def _contexto_inicio():
     )
 
     return {
-        "total_campeonatos": Campeonato.objects.count(),
-        "total_equipos": Equipo.objects.count(),
-        "total_jugadores": Jugador.objects.count(),
-        "total_partidos": Partido.objects.count(),
+        "total_campeonatos": campeonatos.count(),
+        "total_equipos": equipos.count(),
+        "total_jugadores": jugadores.count(),
+        "total_partidos": partidos.count(),
 
-        "campeonato_activo": Campeonato.objects.first(),
+        "campeonato_activo": campeonatos.first(),
 
         "equipos": (
-            Equipo.objects
+            equipos
             .select_related("id_campeonato", "usuario_delegado")
             .order_by("nombre")
         ),
 
         "partidos": (
-            Partido.objects
+            partidos
             .select_related(
                 "equipo_local",
                 "equipo_visitante",
@@ -410,7 +416,7 @@ def index(request):
         return redirect("indexadmin")
 
     # Información general visible para todos.
-    contexto = _contexto_inicio()
+    contexto = _contexto_inicio(request.user)
 
     # Los visitantes sin sesión solamente ven información pública.
     if not request.user.is_authenticated:
@@ -452,7 +458,7 @@ def index(request):
     # =========================================
 
     campeonatos_usuario = (
-        Campeonato.objects
+        filtrar_por_propietario(Campeonato.objects.all(), request.user)
         .filter(
             inscripciones__equipo__usuario_delegado=request.user
         )
@@ -468,7 +474,7 @@ def index(request):
     # =========================================
 
     partidos = (
-        Partido.objects
+        partidos_permitidos(request.user)
         .filter(
             Q(equipo_local__usuario_delegado=request.user)
             | Q(equipo_visitante__usuario_delegado=request.user)
@@ -496,6 +502,7 @@ def index(request):
         Estadistica.objects
         .filter(
             id_jugador__in=jugadores_usuario,
+            id_partido__in=partidos,
             id_partido__estado__in=["en_juego", "finalizado"],
         )
         .select_related(
@@ -606,7 +613,7 @@ def index(request):
     # =========================================
 
     titulos_usuario = (
-        Campeonato.objects
+        filtrar_por_propietario(Campeonato.objects.all(), request.user)
         .filter(
             campeon__usuario_delegado=request.user,
             estado__iexact="finalizado",
@@ -641,11 +648,11 @@ def index(request):
 def indexadmin(request):
     """Página principal exclusiva del administrador."""
 
-    contexto = _contexto_inicio()
+    contexto = _contexto_inicio(request.user)
 
     solicitudes_pendientes = (
-        SolicitudCampeonato.objects
-        .filter(estado="pendiente")
+        SolicitudCampeonato.objects.all()
+        .filter(estado="pendiente", campeonato__administrador_propietario=obtener_propietario(request.user))
         .select_related("equipo", "campeonato", "usuario")
         .order_by("-fecha_solicitud")
     )
@@ -4831,7 +4838,16 @@ def partidos_publicos(request):
 @never_cache
 @require_GET
 def rankings_publicos(request):
-    campeonatos = Campeonato.objects.order_by('-fecha_inicio', '-pk')
+    return _datos_rankings(request, Campeonato.objects.all())
+
+@login_required(login_url='login')
+@never_cache
+@require_GET
+def rankings_privados(request):
+    return _datos_rankings(request, filtrar_por_propietario(Campeonato.objects.all(), request.user))
+
+def _datos_rankings(request, campeonatos):
+    campeonatos = campeonatos.order_by('-fecha_inicio', '-pk')
     opciones = list(campeonatos.values('id_campeonato', 'nombre', 'tipo'))
     respuesta = {'campeonatos': opciones, 'campeonato': None}
     if not opciones:
@@ -5217,6 +5233,9 @@ from django.http import HttpResponse
 @login_required(login_url="login")
 @never_cache
 def reclamaciones(request):
+    propietario = obtener_propietario(request.user)
+    if propietario is None:
+        return HttpResponse(status=403)
     if request.method == "POST":
         if request.user.is_staff:
             return HttpResponse(status=403)
@@ -5249,7 +5268,7 @@ def reclamaciones(request):
                     except Exception:
                         raise ValidationError("Solo se permiten imágenes válidas o archivos PDF.")
             with transaction.atomic():
-                reclamo = Reclamacion.objects.create(usuario=request.user, titulo=titulo, descripcion=descripcion)
+                reclamo = Reclamacion.objects.create(usuario=request.user, administrador_propietario=propietario, titulo=titulo, descripcion=descripcion)
                 for nombre, datos, tipo in preparados:
                     EvidenciaReclamacion.objects.create(reclamacion=reclamo, nombre=nombre, contenido=datos, tipo=tipo)
                 _registrar_historial(request, "Reclamaciones", "Crear", "Reclamación registrada", reclamo)
@@ -5257,7 +5276,7 @@ def reclamaciones(request):
             return redirect("reclamaciones")
         except ValidationError as error:
             messages.error(request, error.messages[0])
-    registros = Reclamacion.objects.select_related("usuario").order_by("-fecha", "-pk").prefetch_related(Prefetch("evidencias", queryset=EvidenciaReclamacion.objects.defer("contenido")))
+    registros = filtrar_por_propietario(Reclamacion.objects.all(), request.user).select_related("usuario").order_by("-fecha", "-pk").prefetch_related(Prefetch("evidencias", queryset=EvidenciaReclamacion.objects.defer("contenido")))
     if not request.user.is_staff:
         registros = registros.filter(usuario=request.user)
     estado = request.GET.get("estado", "")
@@ -5271,7 +5290,7 @@ def resolver_reclamacion(request, pk):
     estado = request.POST.get("estado")
     respuesta = request.POST.get("respuesta", "").strip()
     with transaction.atomic():
-        reclamo = get_object_or_404(Reclamacion.objects.select_for_update(), pk=pk)
+        reclamo = get_object_or_404(filtrar_por_propietario(Reclamacion.objects.select_for_update(), request.user), pk=pk)
         if reclamo.estado != "pendiente" or estado not in ("aceptada", "rechazada") or not respuesta or len(respuesta)>5000:
             messages.error(request, "La reclamación debe estar pendiente y la resolución requiere una respuesta válida.")
         else:
@@ -5288,7 +5307,7 @@ def resolver_reclamacion(request, pk):
 @require_GET
 @never_cache
 def descargar_evidencia(request, pk):
-    evidencias = EvidenciaReclamacion.objects.all()
+    evidencias = EvidenciaReclamacion.objects.filter(reclamacion__in=filtrar_por_propietario(Reclamacion.objects.all(), request.user))
     if not request.user.is_staff:
         evidencias = evidencias.filter(reclamacion__usuario=request.user)
     evidencia = get_object_or_404(evidencias, pk=pk)
@@ -5303,7 +5322,7 @@ def descargar_evidencia(request, pk):
 @require_POST
 def eliminar_reclamacion(request, pk):
     with transaction.atomic():
-        registros = Reclamacion.objects.select_for_update()
+        registros = filtrar_por_propietario(Reclamacion.objects.select_for_update(), request.user)
         if not request.user.is_staff:
             registros = registros.filter(usuario=request.user)
         reclamo = get_object_or_404(registros, pk=pk)

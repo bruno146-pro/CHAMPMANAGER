@@ -18,6 +18,7 @@ urlpatterns = [
     path("", views.inicio_publico, name="inicio_publico"),
     path("partidos-publicos/datos/", views.partidos_publicos, name="partidos_publicos"),
 
+    path("rankings-privados/datos/", views.rankings_privados, name="rankings_privados"),
     path("rankings-publicos/datos/", views.rankings_publicos, name="rankings_publicos"),
 
     # INICIO DE DELEGADOS
