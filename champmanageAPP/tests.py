@@ -32,6 +32,7 @@ class PruebasChampmanager(TestCase):
             username="admin_prueba",
             password="ClavePrueba123",
             is_staff=True,
+            is_superuser=True,
         )
 
         cls.delegado = User.objects.create_user(
@@ -44,7 +45,11 @@ class PruebasChampmanager(TestCase):
             password="ClavePrueba123",
         )
 
+        for delegado in (cls.delegado, cls.otro_delegado):
+            PerfilUsuario.objects.update_or_create(usuario=delegado, defaults={"administrador_propietario": cls.admin})
+
         cls.campeonato = Campeonato.objects.create(
+            administrador_propietario=cls.admin,
             nombre="Liga de prueba",
             tipo="liga",
             cantidad_equipos=2,
@@ -232,7 +237,7 @@ class PruebasChampmanager(TestCase):
         self.assertEqual(respuesta.status_code, 302)
 
     def crear_torneo(self, tipo, equipos=()):
-        torneo = Campeonato.objects.create(nombre="Torneo adicional", tipo=tipo,
+        torneo = Campeonato.objects.create(administrador_propietario=self.admin, nombre="Torneo adicional", tipo=tipo,
             cantidad_equipos=len(equipos) or 2, fecha_inicio=date.today(),
             fecha_termino=date.today()+timedelta(days=90))
         for equipo in equipos:
@@ -642,7 +647,7 @@ class PruebasChampmanager(TestCase):
         self.assertFalse(User.objects.filter(username="nuevo_delegado").exists())
 
     def test_58_rut_duplicado(self):
-        PerfilUsuario.objects.create(usuario=self.delegado, rut="12345678-5")
+        PerfilUsuario.objects.filter(usuario=self.delegado).update(rut="12345678-5")
         self.client.post(reverse("registrarse"), self.datos_registro())
         self.assertFalse(User.objects.filter(username="nuevo_delegado").exists())
 
@@ -670,7 +675,7 @@ class PruebasChampmanager(TestCase):
         self.assertEqual(self.otro_delegado.username,'otro_delegado')
 
     def test_63_configuracion_rut_duplicado(self):
-        PerfilUsuario.objects.create(usuario=self.otro_delegado,rut='12345678-5')
+        PerfilUsuario.objects.filter(usuario=self.otro_delegado).update(rut='12345678-5')
         self.client.force_login(self.delegado)
         self.client.post(reverse('configuracion'),self.datos_registro(accion='perfil'))
         self.delegado.refresh_from_db()
@@ -1245,7 +1250,7 @@ class PruebasChampmanager(TestCase):
 
     def test_122_editar_grupos(self):
         self.client.force_login(self.admin)
-        c = Campeonato.objects.create(nombre="Grupos", tipo="grupos", cantidad_equipos=16, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=90))
+        c = Campeonato.objects.create(administrador_propietario=self.admin, nombre="Grupos", tipo="grupos", cantidad_equipos=16, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=90))
         self.client.post(reverse("editar_campeonato", args=[c.pk]), self.datos_copa_grupos(cantidad_equipos=8))
         c.refresh_from_db()
         self.assertEqual(c.cantidad_equipos, 8)

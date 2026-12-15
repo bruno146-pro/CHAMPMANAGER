@@ -37,6 +37,7 @@ from .models import (
     PerfilUsuario,
 )
 
+from .permisos import obtener_propietario, filtrar_por_propietario
 User = get_user_model()
 
 
@@ -640,8 +641,13 @@ def indexadmin(request):
 def lista_campeonatos(request):
     """Muestra los campeonatos y sus inscripciones."""
 
+    campeonatos_permitidos = filtrar_por_propietario(
+        Campeonato.objects.all(),
+        request.user    
+    )
+
     campeonatos = list(
-        Campeonato.objects.order_by("-fecha_inicio")
+        campeonatos_permitidos.order_by("-fecha_inicio")
     )
 
     equipos_delegado = Equipo.objects.none()
@@ -710,22 +716,24 @@ def lista_campeonatos(request):
         "campeonatos": campeonatos,
         "equipos_delegado": equipos_delegado,
 
-        "total_campeonatos": Campeonato.objects.count(),
 
-        "total_en_curso": Campeonato.objects.filter(
+        "total_campeonatos": campeonatos_permitidos.count(),
+
+        "total_en_curso": campeonatos_permitidos.filter(
             Q(estado__iexact="en_curso")
             | Q(estado__iexact="en curso")
         ).count(),
 
-        "total_planificados": Campeonato.objects.filter(
+        "total_planificados": campeonatos_permitidos.filter(
             Q(estado__iexact="planificacion")
             | Q(estado__iexact="planificación")
             | Q(estado__iexact="planificado")
         ).count(),
 
-        "total_finalizados": Campeonato.objects.filter(
+        "total_finalizados": campeonatos_permitidos.filter(
             estado__iexact="finalizado"
         ).count(),
+
     }
 
     return render(request, "Campeonatos.html", contexto)
@@ -1503,7 +1511,7 @@ def editar_campeonato(request, pk):
     """Actualiza un campeonato y valida su capacidad."""
 
     campeonato = get_object_or_404(
-        Campeonato,
+        filtrar_por_propietario(Campeonato.objects.all(), request.user),
         pk=pk
     )
 
@@ -1593,7 +1601,10 @@ def editar_campeonato(request, pk):
 def eliminar_campeonato(request, pk):
     """Elimina un campeonato mediante POST."""
 
-    campeonato = get_object_or_404(Campeonato, pk=pk)
+    campeonato = get_object_or_404(
+        filtrar_por_propietario(Campeonato.objects.all(), request.user),
+        pk=pk
+    )
 
     return _eliminar_modelo(
         request,
