@@ -118,6 +118,24 @@
             main .btn-primary, main .btn-edit, main .btn-delete { min-height: 44px; }
         }
         @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+
+        /* Desplazamiento independiente del menú lateral */
+        .sidebar {
+            overflow-y: auto;
+            overflow-x: hidden;
+            overscroll-behavior-y: contain;
+            scrollbar-width: thin;
+            scrollbar-color: #64748b #111827;
+        }
+        .sidebar::-webkit-scrollbar { width: 8px; }
+        .sidebar::-webkit-scrollbar-track { background: #111827; }
+        .sidebar::-webkit-scrollbar-thumb { background: #64748b; border-radius: 8px; }
+        @media (min-width: 1024px) {
+            .sidebar { height: 100vh; height: 100dvh; min-height: 0; }
+        }
+        @media (max-width: 1023px) {
+            .sidebar { min-height: 0; max-height: 100vh; max-height: 100dvh; }
+        }
     </style>
 </head>
 
