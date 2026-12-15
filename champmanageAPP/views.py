@@ -37,7 +37,7 @@ from .models import (
     PerfilUsuario,
 )
 
-from .permisos import obtener_propietario, filtrar_por_propietario
+from .permisos import obtener_propietario, filtrar_por_propietario, partidos_permitidos
 User = get_user_model()
 
 
@@ -196,8 +196,29 @@ def _guardar_modelo(
         instance=instancia
     )
 
+    if modelo in (Partido, Estadistica):
+        opciones = {
+            "id_campeonato": filtrar_por_propietario(Campeonato.objects.all(), request.user),
+            "equipo_local": _equipos_permitidos(request.user),
+            "equipo_visitante": _equipos_permitidos(request.user),
+            "arbitro": filtrar_por_propietario(Arbitro.objects.all(), request.user),
+            "cancha": filtrar_por_propietario(Cancha.objects.all(), request.user),
+            "id_partido": partidos_permitidos(request.user),
+            "id_jugador": Jugador.objects.filter(id_equipo__in=_equipos_permitidos(request.user)),
+        }
+        for campo, opciones_campo in opciones.items():
+            if campo in form.fields:
+                form.fields[campo].queryset = form.fields[campo].queryset.filter(pk__in=opciones_campo.values("pk"))
+
     if request.method == "POST":
-        if form.is_valid():
+        valido = form.is_valid()
+        if valido and modelo is Estadistica:
+            partido = form.cleaned_data["id_partido"]
+            jugador = form.cleaned_data["id_jugador"]
+            if jugador.id_equipo_id not in (partido.equipo_local_id, partido.equipo_visitante_id):
+                form.add_error("id_jugador", "El jugador no pertenece a los equipos del partido.")
+                valido = False
+        if valido:
             try:
                 with transaction.atomic():
                     if modelo is Campeonato and instancia is None:
@@ -2009,7 +2030,7 @@ def lista_partidos(request):
 
     # ESTADÍSTICAS DE TODOS LOS JUGADORES QUE PARTICIPARON EN CADA PARTIDO
     estadisticas_partido = (
-        Estadistica.objects
+        Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user))
         .select_related(
             "id_jugador",
             "id_jugador__id_equipo"
@@ -2019,7 +2040,7 @@ def lista_partidos(request):
 
     # PARTIDOS, EQUIPOS, JUGADORES, EVENTOS Y SANCIONES
     partidos = (
-        Partido.objects
+        partidos_permitidos(request.user)
         .select_related(
             "id_campeonato",
             "equipo_local",
@@ -2128,19 +2149,19 @@ def lista_partidos(request):
 
     # EQUIPOS DISPONIBLES SEGÚN EL USUARIO
     if request.user.is_staff:
-        equipos = Equipo.objects.order_by("nombre")
+        equipos = _equipos_permitidos(request.user).order_by("nombre")
     else:
-        equipos = Equipo.objects.filter(
+        equipos = _equipos_permitidos(request.user).filter(
             usuario_delegado=request.user
         ).order_by("nombre")
 
     contexto = {
         "partidos": partidos,
         "total_partidos": partidos.count(),
-        "campeonatos": Campeonato.objects.order_by("nombre"),
+        "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("nombre"),
         "equipos": equipos,
-        "arbitros": Arbitro.objects.order_by("apellido", "nombre") if request.user.is_staff else [],
-        "canchas": Cancha.objects.order_by("nombre") if request.user.is_staff else [],
+        "arbitros": filtrar_por_propietario(Arbitro.objects.all(), request.user).order_by("apellido", "nombre") if request.user.is_staff else [],
+        "canchas": filtrar_por_propietario(Cancha.objects.all(), request.user).order_by("nombre") if request.user.is_staff else [],
     }
 
     return render(
@@ -2161,23 +2182,23 @@ def crear_partido(request):
     """Permite al administrador registrar un partido."""
 
     contexto = {
-        "campeonatos": Campeonato.objects.order_by("nombre"),
+        "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("nombre"),
 
         "inscripciones_equipos": (
-            InscripcionEquipo.objects
+            InscripcionEquipo.objects.filter(campeonato__in=filtrar_por_propietario(Campeonato.objects.all(), request.user), equipo__in=_equipos_permitidos(request.user))
             .select_related("equipo", "campeonato")
             .order_by("campeonato__nombre", "equipo__nombre")
         ),
 
         "equipos_legados": (
-            Equipo.objects
+            _equipos_permitidos(request.user)
             .filter(id_campeonato__isnull=False)
             .select_related("id_campeonato")
             .order_by("nombre")
         ),
 
-        "arbitros": Arbitro.objects.order_by("apellido", "nombre"),
-        "canchas": Cancha.objects.order_by("nombre"),
+        "arbitros": filtrar_por_propietario(Arbitro.objects.all(), request.user).order_by("apellido", "nombre"),
+        "canchas": filtrar_por_propietario(Cancha.objects.all(), request.user).order_by("nombre"),
     }
 
     return _guardar_modelo(
@@ -2207,7 +2228,7 @@ def crear_partido(request):
 def editar_partido(request, pk):
     """Permite al administrador editar un partido."""
 
-    partido = get_object_or_404(Partido, pk=pk)
+    partido = get_object_or_404(partidos_permitidos(request.user), pk=pk)
     if partido.derrota_reglamentaria:
         messages.error(request, "No puedes editar un resultado reglamentario.")
         return redirect("partidos")
@@ -2217,23 +2238,23 @@ def editar_partido(request, pk):
     contexto = {
         "partido": partido,
 
-        "campeonatos": Campeonato.objects.order_by("nombre"),
+        "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("nombre"),
 
         "inscripciones_equipos": (
-            InscripcionEquipo.objects
+            InscripcionEquipo.objects.filter(campeonato__in=filtrar_por_propietario(Campeonato.objects.all(), request.user), equipo__in=_equipos_permitidos(request.user))
             .select_related("equipo", "campeonato")
             .order_by("campeonato__nombre", "equipo__nombre")
         ),
 
         "equipos_legados": (
-            Equipo.objects
+            _equipos_permitidos(request.user)
             .filter(id_campeonato__isnull=False)
             .select_related("id_campeonato")
             .order_by("nombre")
         ),
 
-        "arbitros": Arbitro.objects.order_by("apellido", "nombre"),
-        "canchas": Cancha.objects.order_by("nombre"),
+        "arbitros": filtrar_por_propietario(Arbitro.objects.all(), request.user).order_by("apellido", "nombre"),
+        "canchas": filtrar_por_propietario(Cancha.objects.all(), request.user).order_by("nombre"),
     }
 
     return _guardar_modelo(
@@ -2266,8 +2287,7 @@ def editar_partido(request, pk):
 def eliminar_partido(request, pk):
     """Permite al administrador eliminar un partido mediante POST."""
 
-    partido = get_object_or_404(
-        Partido,
+    partido = get_object_or_404(partidos_permitidos(request.user),
         pk=pk
     )
 
@@ -2329,10 +2349,10 @@ def gestionar_evento_partido(request, pk):
     try:
         with transaction.atomic():
 
-            referencia = get_object_or_404(Partido, pk=pk)
+            referencia = get_object_or_404(partidos_permitidos(request.user), pk=pk)
             Campeonato.objects.select_for_update().get(pk=referencia.id_campeonato_id)
             partido = get_object_or_404(
-                Partido.objects.select_for_update(),
+                partidos_permitidos(request.user, Partido.objects.select_for_update()),
                 pk=pk
             )
 
@@ -3570,7 +3590,7 @@ def lista_estadisticas(request):
 
     # Obtener estadísticas de los jugadores.
     estadisticas = (
-        Estadistica.objects
+        Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user))
         .select_related(
             "id_jugador",
             "id_partido",
@@ -3595,7 +3615,7 @@ def lista_estadisticas(request):
 
     # Obtener los partidos.
     partidos_query = (
-        Partido.objects
+        partidos_permitidos(request.user)
         .select_related(
             "equipo_local",
             "equipo_visitante",
@@ -3623,7 +3643,7 @@ def lista_estadisticas(request):
     # los jugadores de sus dos equipos.
     for partido in partidos:
         partido.jugadores_disponibles = (
-            Jugador.objects
+            Jugador.objects.filter(id_equipo__in=filtrar_por_propietario(Equipo.objects.all(), request.user))
             .filter(
                 id_equipo__in=[
                     partido.equipo_local_id,
@@ -3637,7 +3657,7 @@ def lista_estadisticas(request):
     # Preparar información para el template.
     contexto = {
         "estadisticas": estadisticas,
-        "jugadores": Jugador.objects.order_by(
+        "jugadores": Jugador.objects.filter(id_equipo__in=filtrar_por_propietario(Equipo.objects.all(), request.user)).order_by(
             "apellido",
             "nombre"
         ),
@@ -3661,7 +3681,7 @@ def asignar_jugador_destacado(request, pk):
     """Asigna, cambia o quita el MVP de un partido."""
 
     partido = get_object_or_404(
-        Partido.objects.select_related(
+        partidos_permitidos(request.user).select_related(
             "equipo_local",
             "equipo_visitante",
         ),
@@ -3712,11 +3732,11 @@ def crear_estadistica(request):
     """Registra las estadísticas de un jugador en un partido."""
 
     contexto = {
-        "campeonatos": Campeonato.objects.order_by("nombre"),
-        "jugadores": Jugador.objects.order_by("apellido", "nombre"),
+        "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("nombre"),
+        "jugadores": Jugador.objects.filter(id_equipo__in=filtrar_por_propietario(Equipo.objects.all(), request.user)).order_by("apellido", "nombre"),
 
         "partidos": (
-            Partido.objects
+            partidos_permitidos(request.user)
             .select_related(
                 "equipo_local",
                 "equipo_visitante",
@@ -3747,14 +3767,14 @@ def crear_estadistica(request):
 def editar_estadistica(request, pk):
     """Actualiza las estadísticas de un jugador."""
 
-    estadistica = get_object_or_404(Estadistica, pk=pk)
+    estadistica = get_object_or_404(Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user)), pk=pk)
 
     contexto = {
-        "campeonatos": Campeonato.objects.order_by("nombre"),
-        "jugadores": Jugador.objects.order_by("apellido", "nombre"),
+        "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("nombre"),
+        "jugadores": Jugador.objects.filter(id_equipo__in=filtrar_por_propietario(Equipo.objects.all(), request.user)).order_by("apellido", "nombre"),
 
         "partidos": (
-            Partido.objects
+            partidos_permitidos(request.user)
             .select_related(
                 "equipo_local",
                 "equipo_visitante",
@@ -3789,7 +3809,7 @@ def editar_estadistica(request, pk):
 def eliminar_estadistica(request, pk):
     """Elimina una estadística mediante POST."""
 
-    estadistica = get_object_or_404(Estadistica, pk=pk)
+    estadistica = get_object_or_404(Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user)), pk=pk)
 
     return _eliminar_modelo(
         request,
@@ -3810,7 +3830,7 @@ def sanciones(request):
     es_admin = request.user.is_staff
 
     registros = (
-        Estadistica.objects
+        Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user))
         .select_related(
             "id_jugador",
             "id_jugador__id_equipo",
@@ -3843,13 +3863,13 @@ def sanciones(request):
     if es_admin:
         contexto.update({
             "partidos": (
-                Partido.objects
+                partidos_permitidos(request.user)
                 .select_related("equipo_local", "equipo_visitante")
                 .order_by("-fecha", "-hora")
             ),
 
             "jugadores": (
-                Jugador.objects
+                Jugador.objects.filter(id_equipo__in=filtrar_por_propietario(Equipo.objects.all(), request.user))
                 .select_related("id_equipo")
                 .order_by(
                     "id_equipo__nombre",
@@ -3858,7 +3878,7 @@ def sanciones(request):
                 )
             ),
 
-            "equipos": Equipo.objects.order_by("nombre"),
+            "equipos": _equipos_permitidos(request.user).order_by("nombre"),
         })
 
     return render(request, "sanciones.html", contexto)
@@ -3916,8 +3936,8 @@ def registrar_sancion(request):
         )
         return redirect("sanciones")
 
-    jugador = get_object_or_404(Jugador, pk=jugador_id)
-    partido = get_object_or_404(Partido, pk=partido_id)
+    jugador = get_object_or_404(Jugador.objects.filter(id_equipo__in=_equipos_permitidos(request.user)), pk=jugador_id)
+    partido = get_object_or_404(partidos_permitidos(request.user), pk=partido_id)
 
     equipos_partido = {
         partido.equipo_local_id,
@@ -3988,7 +4008,7 @@ def registrar_sancion(request):
 def editar_sancion(request, pk):
     """Actualiza las tarjetas de una estadística existente."""
 
-    sancion = get_object_or_404(Estadistica, pk=pk)
+    sancion = get_object_or_404(Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user)), pk=pk)
 
     if request.method == "POST":
 
@@ -4047,7 +4067,7 @@ def editar_sancion(request, pk):
 def eliminar_sancion(request, pk):
     """Elimina las tarjetas sin borrar goles ni asistencias."""
 
-    sancion = get_object_or_404(Estadistica, pk=pk)
+    sancion = get_object_or_404(Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user)), pk=pk)
 
     if not sancion.goles and not sancion.asistencias:
         sancion.delete()
@@ -4836,7 +4856,7 @@ def descargar_acta_partido(request, pk):
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, Image as PDFImage
 
-    partidos = Partido.objects.filter(estado="finalizado", jugador_destacado__isnull=False).select_related(
+    partidos = partidos_permitidos(request.user).filter(estado="finalizado", jugador_destacado__isnull=False).select_related(
         "id_campeonato", "equipo_local", "equipo_visitante", "arbitro",
         "cancha", "jugador_destacado", "equipo_clasificado")
     if not request.user.is_staff:
@@ -4919,7 +4939,7 @@ def descargar_acta_partido(request, pk):
             tabla(f"Alineación: {equipo}", ["Registro", "Jugador"], filas, [180, 323])
     tabla("Estadísticas individuales", ["Jugador", "Equipo", "G", "A", "TA", "TR"],
           [[s.id_jugador, s.id_jugador.id_equipo, s.goles, s.asistencias, s.tarjetas_amarillas, s.tarjetas_rojas]
-           for s in Estadistica.objects.filter(id_partido=partido).select_related("id_jugador__id_equipo").order_by("id_jugador__id_equipo__nombre", "id_jugador__apellido")], [155, 168, 45, 45, 45, 45])
+           for s in Estadistica.objects.filter(id_partido__in=partidos_permitidos(request.user)).filter(id_partido=partido).select_related("id_jugador__id_equipo").order_by("id_jugador__id_equipo__nombre", "id_jugador__apellido")], [155, 168, 45, 45, 45, 45])
     story.append(p("G: goles | A: asistencias | TA: amarillas | TR: rojas. Los penales de la tanda se registran aparte."))
     tabla("Acontecimientos", ["Min.", "Evento", "Jugador / descripción"],
           [[e.minuto if e.minuto is not None else "-", e.get_tipo_display(), " | ".join(filter(None, [str(e.jugador) if e.jugador else "", e.descripcion])) or "-"]
@@ -5047,13 +5067,15 @@ def editar_escudo(request, pk):
 @require_POST
 def configurar_partido(request, pk):
     with transaction.atomic():
-        partido = get_object_or_404(Partido.objects.select_for_update(), pk=pk)
+        partido = get_object_or_404(partidos_permitidos(request.user, Partido.objects.select_for_update()), pk=pk)
         destino = f"{reverse('campeonatos')}?programacion={partido.id_campeonato_id}#programacion"
         if partido.estado != "programado":
             messages.error(request, "Solo puedes configurar partidos programados.")
             return redirect(destino)
         Formulario = modelform_factory(Partido, fields=["fecha", "hora", "arbitro", "cancha"])
         form = Formulario(request.POST, instance=partido)
+        for campo, modelo in (("arbitro", Arbitro), ("cancha", Cancha)):
+            form.fields[campo].queryset = filtrar_por_propietario(modelo.objects.all(), request.user)
         for campo in ("hora", "arbitro", "cancha"):
             form.fields[campo].required = True
         if not form.is_valid():

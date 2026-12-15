@@ -32,3 +32,17 @@ def filtrar_por_propietario(queryset, usuario):
     return queryset.filter(
         administrador_propietario_id=propietario.pk
     )
+
+
+def partidos_permitidos(usuario, queryset=None):
+    from .models import Partido
+    from django.db.models import Q
+    if queryset is None:
+        queryset = Partido.objects.all()
+    propietario = obtener_propietario(usuario)
+    if propietario is None:
+        return queryset.none()
+    queryset = queryset.filter(id_campeonato__administrador_propietario=propietario)
+    if not usuario.is_staff:
+        queryset = queryset.filter(Q(equipo_local__usuario_delegado=usuario, equipo_local__administrador_propietario=propietario) | Q(equipo_visitante__usuario_delegado=usuario, equipo_visitante__administrador_propietario=propietario))
+    return queryset

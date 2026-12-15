@@ -84,12 +84,12 @@ class PruebasChampmanager(TestCase):
             id_equipo=cls.local,
         )
 
-        cls.arbitro = Arbitro.objects.create(
+        cls.arbitro = Arbitro.objects.create(administrador_propietario=cls.admin,
             nombre="Arbitro",
             apellido="Prueba",
         )
 
-        cls.cancha = Cancha.objects.create(
+        cls.cancha = Cancha.objects.create(administrador_propietario=cls.admin,
             nombre="Cancha de prueba",
         )
 
@@ -1648,3 +1648,48 @@ class PruebasAislamientoEquipos(TestCase):
         self.client.force_login(self.libre)
         self.assertEqual(self.client.post(reverse("crear_equipo"), {"nombre":"Sin propietario"}).status_code, 404)
         self.assertFalse(Equipo.objects.filter(nombre="Sin propietario").exists())
+
+
+class PruebasAislamientoPartidos(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = User.objects.create_user(username="partidos_a", is_staff=True, is_superuser=True)
+        cls.b = User.objects.create_user(username="partidos_b", is_staff=True, is_superuser=True)
+        cls.hans = User.objects.create_user(username="partidos_asociado", is_staff=True)
+        PerfilUsuario.objects.create(usuario=cls.hans, administrador_propietario=cls.a)
+        torneo = Campeonato.objects.create(nombre="Privado A", tipo="liga", cantidad_equipos=2, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=30), administrador_propietario=cls.a)
+        local, visita = [Equipo.objects.create(nombre=n, delegado="Prueba", administrador_propietario=cls.a) for n in ("Local A", "Visita A")]
+        cls.partido = Partido.objects.create(id_campeonato=torneo, equipo_local=local, equipo_visitante=visita, fecha=date.today(), hora=time(15,0), ronda="liga")
+        cls.jugador = Jugador.objects.create(nombre="Prueba", apellido="A", id_equipo=local)
+        cls.estadistica = Estadistica.objects.create(id_partido=cls.partido, id_jugador=cls.jugador, goles=1, tarjetas_amarillas=1)
+
+    def test_partidos_ajenos(self):
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.get(reverse("partidos")).context["total_partidos"], 0)
+        for vista in ("editar_partido", "eliminar_partido", "gestionar_evento_partido", "asignar_jugador_destacado", "configurar_partido"):
+            self.assertEqual(self.client.post(reverse(vista,args=[self.partido.pk]), {"accion":"iniciar"}).status_code, 404)
+        self.partido.refresh_from_db()
+        self.assertEqual(self.partido.estado, "programado")
+
+    def test_estadisticas_ajenas(self):
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.get(reverse("estadisticas")).context["total_registros"], 0)
+        for vista in ("editar_estadistica", "eliminar_estadistica", "editar_sancion", "eliminar_sancion"):
+            self.assertEqual(self.client.post(reverse(vista,args=[self.estadistica.pk])).status_code, 404)
+        self.assertTrue(Estadistica.objects.filter(pk=self.estadistica.pk).exists())
+
+    def test_sanciones_ajenas(self):
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.get(reverse("sanciones")).context["total_amarillas"], 0)
+        self.assertEqual(self.client.post(reverse("registrar_sancion"), {"id_jugador":self.jugador.pk,"id_partido":self.partido.pk,"tarjetas_amarillas":2}).status_code, 404)
+
+    def test_asociado_y_propietario(self):
+        from .permisos import partidos_permitidos
+        for usuario in (self.a, self.hans):
+            self.assertTrue(partidos_permitidos(usuario).filter(pk=self.partido.pk).exists())
+        self.assertFalse(partidos_permitidos(self.b).filter(pk=self.partido.pk).exists())
+
+    def test_permiso_revocado(self):
+        from .permisos import partidos_permitidos
+        PerfilUsuario.objects.filter(usuario=self.hans).update(administrador_propietario=None)
+        self.assertFalse(partidos_permitidos(self.hans).filter(pk=self.partido.pk).exists())
