@@ -59,13 +59,13 @@ class PruebasChampmanager(TestCase):
             minutos_alargue=10,
         )
 
-        cls.local = Equipo.objects.create(
+        cls.local = Equipo.objects.create(administrador_propietario=cls.admin,
             nombre="Equipo local",
             delegado="Delegado local",
             usuario_delegado=cls.delegado,
         )
 
-        cls.visitante = Equipo.objects.create(
+        cls.visitante = Equipo.objects.create(administrador_propietario=cls.admin,
             nombre="Equipo visitante",
             delegado="Delegado visitante",
             usuario_delegado=cls.otro_delegado,
@@ -388,7 +388,7 @@ class PruebasChampmanager(TestCase):
         self.assertEqual(partido.estado,"finalizado")
 
     def test_27_clasificacion_automatica(self):
-        extras=[Equipo.objects.create(nombre=f"Extra {i}",delegado="Prueba") for i in range(2)]
+        extras=[Equipo.objects.create(administrador_propietario=self.admin, nombre=f"Extra {i}",delegado="Prueba") for i in range(2)]
         torneo=self.generar_copa("manual",[self.local,self.visitante,*extras])
         partidos=list(Partido.objects.filter(id_campeonato=torneo).order_by("numero_partido"))
         for partido in partidos:
@@ -1262,7 +1262,7 @@ class PruebasChampmanager(TestCase):
         self.assertEqual(self.campeonato.tipo, "liga")
 
     def preparar_grupos(self):
-        equipos = [Equipo.objects.create(nombre=f"Grupo equipo {i}", delegado="Prueba") for i in range(8)]
+        equipos = [Equipo.objects.create(administrador_propietario=self.admin, nombre=f"Grupo equipo {i}", delegado="Prueba") for i in range(8)]
         c = self.crear_torneo("grupos", equipos)
         self.client.force_login(self.admin)
         return c, equipos, reverse("sortear_grupos", args=[c.pk])
@@ -1544,3 +1544,50 @@ class PruebasChampmanager(TestCase):
         g.partidos.update(resultado_local=1, resultado_visitante=1)
         g.refresh_from_db()
         self.assertTrue(_tabla_grupo(g)['pendientes'])
+
+
+class PruebasAislamientoCampeonatos(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = User.objects.create_user(username="propietario_a", is_staff=True, is_superuser=True)
+        cls.b = User.objects.create_user(username="propietario_b", is_staff=True, is_superuser=True)
+        cls.hans = User.objects.create_user(username="admin_asociado", is_staff=True)
+        PerfilUsuario.objects.create(usuario=cls.hans, administrador_propietario=cls.a, rol="administrador")
+        cls.delegado = User.objects.create_user(username="delegado_a")
+        PerfilUsuario.objects.create(usuario=cls.delegado, administrador_propietario=cls.a)
+        cls.equipo = Equipo.objects.create(nombre="Equipo A", delegado="Prueba", usuario_delegado=cls.delegado, administrador_propietario=cls.a)
+        for nombre, propietario in (("a", cls.a), ("b", cls.b)):
+            setattr(cls, "torneo_" + nombre, Campeonato.objects.create(nombre="Torneo " + nombre, tipo="liga", cantidad_equipos=2, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=30), administrador_propietario=propietario))
+        cls.solicitud = SolicitudCampeonato.objects.create(campeonato=cls.torneo_a, equipo=cls.equipo, usuario=cls.delegado, estado="pendiente")
+
+    def test_listado_aislado(self):
+        self.client.force_login(self.b)
+        respuesta = self.client.get(reverse("campeonatos"))
+        self.assertEqual([c.pk for c in respuesta.context["campeonatos"]], [self.torneo_b.pk])
+
+    def test_administrador_asociado_comparte_espacio(self):
+        self.client.force_login(self.hans)
+        respuesta = self.client.get(reverse("campeonatos"))
+        self.assertEqual([c.pk for c in respuesta.context["campeonatos"]], [self.torneo_a.pk])
+
+    def test_operaciones_ajenas_bloqueadas(self):
+        self.client.force_login(self.b)
+        for vista in ("editar_campeonato", "eliminar_campeonato", "generar_fixture_liga", "generar_llaves_copa", "sortear_grupos", "generar_fixture_grupos", "generar_eliminatorias_grupos"):
+            with self.subTest(vista=vista):
+                self.assertEqual(self.client.post(reverse(vista, args=[self.torneo_a.pk])).status_code, 404)
+        self.assertTrue(Campeonato.objects.filter(pk=self.torneo_a.pk).exists())
+
+    def test_solicitud_ajena_bloqueada(self):
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.post(reverse("gestionar_solicitud", args=[self.solicitud.pk]), {"accion":"aprobar"}).status_code, 404)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, "pendiente")
+
+    def test_delegado_no_solicita_campeonato_ajeno(self):
+        self.client.force_login(self.delegado)
+        self.assertEqual(self.client.post(reverse("solicitar_campeonato", args=[self.torneo_b.pk]), {"equipo":self.equipo.pk}).status_code, 404)
+
+    def test_creacion_por_administrador_asociado(self):
+        self.client.force_login(self.hans)
+        self.client.post(reverse("crear_campeonato"), dict(nombre="Nuevo torneo A", tipo="liga", cantidad_equipos=4, fecha_inicio=date.today().isoformat(), fecha_termino=(date.today()+timedelta(days=90)).isoformat(), estado="planificación", minutos_tiempo=25, minutos_alargue=10))
+        self.assertEqual(Campeonato.objects.get(nombre="Nuevo torneo A").administrador_propietario_id, self.a.pk)

@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_GET
-from django.http import JsonResponse
+from django.http import JsonResponse, Http404
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from .models import Campeonato, GrupoCampeonato, IntegranteGrupo
@@ -200,6 +200,11 @@ def _guardar_modelo(
         if form.is_valid():
             try:
                 with transaction.atomic():
+                    if modelo is Campeonato and instancia is None:
+                        propietario = obtener_propietario(request.user)
+                        if propietario is None:
+                            raise Http404
+                        form.instance.administrador_propietario = propietario
                     form.save()
 
                 _registrar_historial(request, modelo.__name__, ("Editar" if instancia is not None else "Crear"), 'Registro guardado correctamente.', form.instance)
@@ -669,7 +674,7 @@ def lista_campeonatos(request):
 
     if not request.user.is_staff:
 
-        equipos_delegado = Equipo.objects.filter(
+        equipos_delegado = filtrar_por_propietario(Equipo.objects.all(), request.user).filter(
             usuario_delegado=request.user
         ).order_by("nombre")
 
@@ -751,7 +756,7 @@ def solicitar_campeonato(request, pk):
         return redirect("campeonatos")
 
     campeonato = get_object_or_404(
-        Campeonato,
+        filtrar_por_propietario(Campeonato.objects.all(), request.user),
         pk=pk
     )
 
@@ -765,7 +770,7 @@ def solicitar_campeonato(request, pk):
         return redirect("campeonatos")
 
     equipo = get_object_or_404(
-        Equipo,
+        filtrar_por_propietario(Equipo.objects.all(), request.user),
         pk=equipo_id,
         usuario_delegado=request.user
     )
@@ -857,7 +862,10 @@ def lista_solicitudes(request):
     """Muestra las solicitudes de inscripción de los delegados."""
 
     solicitudes = (
-        SolicitudCampeonato.objects
+        SolicitudCampeonato.objects.filter(
+            campeonato__in=filtrar_por_propietario(Campeonato.objects.all(), request.user),
+            equipo__in=filtrar_por_propietario(Equipo.objects.all(), request.user),
+        )
         .select_related(
             "equipo",
             "campeonato",
@@ -902,7 +910,10 @@ def gestionar_solicitud(request, pk):
         with transaction.atomic():
 
             solicitud = get_object_or_404(
-                SolicitudCampeonato.objects.select_related(
+                SolicitudCampeonato.objects.filter(
+                    campeonato__in=filtrar_por_propietario(Campeonato.objects.all(), request.user),
+                    equipo__in=filtrar_por_propietario(Equipo.objects.all(), request.user),
+                ).select_related(
                     "equipo",
                     "campeonato"
                 ),
@@ -1012,7 +1023,7 @@ def crear_campeonato(request):
     """Registra un campeonato nuevo y valida su formato."""
 
     contexto = {
-        "campeonatos": Campeonato.objects.order_by("-fecha_inicio"),
+        "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("-fecha_inicio"),
     }
 
     if request.method == "POST":
@@ -1084,7 +1095,7 @@ RONDAS_COPA = {32: "dieciseisavos", 16: "octavos", 8: "cuartos", 4: "semifinal",
 
 
 def _equipos_copa(campeonato):
-    return Equipo.objects.filter(Q(inscripciones__campeonato=campeonato) | Q(id_campeonato=campeonato)).distinct().order_by("nombre", "pk")
+    return Equipo.objects.filter(Q(inscripciones__campeonato=campeonato) | Q(id_campeonato=campeonato), administrador_propietario_id=campeonato.administrador_propietario_id).distinct().order_by("nombre", "pk")
 
 
 def _cantidad_eliminatoria(c):
@@ -1112,7 +1123,7 @@ def _rondas_copa(campeonato):
 def sortear_grupos(request, pk):
     import random
     with transaction.atomic():
-        c = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+        c = get_object_or_404(filtrar_por_propietario(Campeonato.objects.select_for_update(), request.user), pk=pk)
         equipos = list(_equipos_copa(c).values_list("pk", flat=True))
         n, tam, clas = c.cantidad_equipos, c.equipos_por_grupo, c.clasificados_por_grupo
         if (c.tipo != "grupos" or c.estado == "finalizado" or c.fixture_generado or c.grupos.exists()
@@ -1149,7 +1160,7 @@ def sortear_grupos(request, pk):
 def generar_llaves_copa(request, pk):
     import random
     with transaction.atomic():
-        copa = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+        copa = get_object_or_404(filtrar_por_propietario(Campeonato.objects.select_for_update(), request.user), pk=pk)
         equipos = list(_equipos_copa(copa).values_list("pk", flat=True))
         if copa.tipo != "copa" or copa.cantidad_equipos not in RONDAS_COPA or copa.fixture_generado or copa.estado == "finalizado" or Partido.objects.filter(id_campeonato=copa).exists() or len(equipos) != copa.cantidad_equipos:
             messages.error(request, "La Copa debe estar completa y sin partidos previos.")
@@ -1215,8 +1226,8 @@ def _avanzar_copa(partido):
 def resolver_desempate_grupo(request, pk):
     import random
     with transaction.atomic():
-        referencia = get_object_or_404(GrupoCampeonato, pk=pk)
-        c = get_object_or_404(Campeonato.objects.select_for_update(), pk=referencia.campeonato_id)
+        referencia = get_object_or_404(GrupoCampeonato.objects.filter(campeonato__in=filtrar_por_propietario(Campeonato.objects.all(), request.user)), pk=pk)
+        c = get_object_or_404(filtrar_por_propietario(Campeonato.objects.select_for_update(), request.user), pk=referencia.campeonato_id)
         grupo = get_object_or_404(GrupoCampeonato.objects.select_for_update(), pk=pk, campeonato=c)
         tabla = _tabla_grupo(grupo)
         if (c.tipo != 'grupos' or c.estado == 'finalizado' or not tabla['completa']
@@ -1240,7 +1251,7 @@ def resolver_desempate_grupo(request, pk):
 def generar_eliminatorias_grupos(request, pk):
     import random
     with transaction.atomic():
-        c = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+        c = get_object_or_404(filtrar_por_propietario(Campeonato.objects.select_for_update(), request.user), pk=pk)
         partidos = Partido.objects.filter(id_campeonato=c)
         grupos = list(c.grupos.order_by("nombre"))
         k = c.clasificados_por_grupo
@@ -1277,7 +1288,7 @@ def generar_eliminatorias_grupos(request, pk):
 def generar_fixture_grupos(request, pk):
     try:
         with transaction.atomic():
-            c = get_object_or_404(Campeonato.objects.select_for_update(), pk=pk)
+            c = get_object_or_404(filtrar_por_propietario(Campeonato.objects.select_for_update(), request.user), pk=pk)
             grupos = list(c.grupos.prefetch_related("integrantes").order_by("nombre"))
             tam = c.equipos_por_grupo
             if (c.tipo != "grupos" or c.estado == "finalizado" or c.fixture_generado
@@ -1337,7 +1348,7 @@ def generar_fixture_liga(request, pk):
         with transaction.atomic():
 
             campeonato = get_object_or_404(
-                Campeonato.objects.select_for_update(),
+                filtrar_por_propietario(Campeonato.objects.select_for_update(), request.user),
                 pk=pk
             )
 
