@@ -1874,3 +1874,19 @@ class PruebasAuditoriaPropietario(TestCase):
         for _ in range(2):
             self.client.post(reverse("asociar_delegado"), {"username": self.libre.username})
         self.assertEqual(HistorialActividad.objects.filter(administrador_propietario=self.a, accion="Asociar delegado", detalle=f"usuario_id={self.libre.pk}").count(), 1)
+
+
+class PruebasCierreDjangoAdmin(TestCase):
+    def test_admin_global_no_disponible_para_propietario(self):
+        usuario = User.objects.create_superuser(username="propietario_cierre", password="Prueba12345")
+        self.client.force_login(usuario)
+        self.assertEqual(self.client.get("/admin/").status_code, 404)
+        self.assertEqual(self.client.get("/admin/auth/user/").status_code, 404)
+
+    def test_admin_global_no_disponible_para_staff(self):
+        usuario = User.objects.create_user(username="staff_cierre", password="Prueba12345", is_staff=True)
+        self.client.force_login(usuario)
+        self.assertEqual(self.client.get("/admin/").status_code, 404)
+
+    def test_admin_global_no_disponible_anonimo(self):
+        self.assertEqual(self.client.get("/admin/").status_code, 404)

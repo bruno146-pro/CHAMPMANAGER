@@ -10,7 +10,8 @@ def asignar_propietarios(apps, schema_editor):
         pk=1,
         username="admin",
         is_superuser=True,
-        is_staff=True
+        is_staff=True,
+        is_active=True
     ).first()
 
     if propietario is None:
@@ -38,31 +39,32 @@ def asignar_propietarios(apps, schema_editor):
 
         return
 
-    modelos = (
-        "Campeonato",
-        "Equipo",
-        "Arbitro",
-        "Cancha",
-        "PerfilUsuario",
-        "HistorialActividad",
-        "Reclamacion",
-    )
+    # Identidades verificadas antes del despliegue; no asociar cuentas nuevas.
+    usuarios_legacy = {
+        2: "bcaro786@gmail.com",
+        3: "ChristianPerez",
+        4: "BrunoCaro",
+        5: "AngeloOses",
+        6: "Hansmontecinos",
+    }
+    Perfil = apps.get_model("champmanageAPP", "PerfilUsuario")
+    for pk, username in usuarios_legacy.items():
+        usuario = User.objects.using(db).filter(pk=pk, username=username,
+                                               is_superuser=False, is_staff=False).first()
+        if usuario is None:
+            raise RuntimeError("Cuenta legacy no coincide: " + username)
+        perfil, _ = Perfil.objects.using(db).get_or_create(
+            usuario_id=pk, defaults={"rol": "delegado", "administrador_propietario_id": propietario.pk})
+        if perfil.administrador_propietario_id not in (None, propietario.pk):
+            raise RuntimeError("Cuenta legacy ya pertenece a otro propietario: " + username)
+        if perfil.administrador_propietario_id is None:
+            perfil.administrador_propietario_id = propietario.pk
+            perfil.save(using=db, update_fields=["administrador_propietario"])
 
-    for nombre in modelos:
-        Modelo = apps.get_model("champmanageAPP", nombre)
-
-        registros = Modelo.objects.using(db).filter(
+    for nombre in ("Campeonato", "Equipo", "Arbitro", "Cancha", "HistorialActividad", "Reclamacion"):
+        apps.get_model("champmanageAPP", nombre).objects.using(db).filter(
             administrador_propietario__isnull=True
-        )
-
-        if nombre == "PerfilUsuario":
-            registros = registros.exclude(
-                usuario__is_superuser=True
-            )
-
-        registros.update(
-            administrador_propietario_id=propietario.pk
-        )
+        ).update(administrador_propietario_id=propietario.pk)
 
 
 class Migration(migrations.Migration):

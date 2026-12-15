@@ -1,5 +1,4 @@
 
-from django.contrib import admin
 from django.urls import path
 from champmanageAPP import views
 
@@ -13,8 +12,7 @@ urlpatterns = [
     path("registrarse/", views.registrarse, name="registrarse"),
     path("cerrar-sesion/", views.cerrar_sesion, name="logout"),
 
-    # ADMINISTRADOR DE DJANGO
-    path("admin/", admin.site.urls),
+    # Django Admin deshabilitado: los propietarios usan el panel aislado.
 
     # PORTADA PÚBLICA
     path("", views.inicio_publico, name="inicio_publico"),
