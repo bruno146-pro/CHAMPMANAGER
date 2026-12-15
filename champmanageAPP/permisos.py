@@ -2,6 +2,13 @@
 from .models import PerfilUsuario
 
 
+def suspension_activa(usuario):
+    from django.utils import timezone
+    if not usuario.is_authenticated or usuario.is_superuser:
+        return None
+    return PerfilUsuario.objects.filter(usuario_id=usuario.pk, suspendido_hasta__gt=timezone.now()).first()
+
+
 def obtener_propietario(usuario):
     if not usuario.is_authenticated or not usuario.is_active:
         return None
@@ -17,7 +24,7 @@ def obtener_propietario(usuario):
         "administrador_propietario"
     ).first()
 
-    if perfil:
+    if perfil and not perfil.suspendido:
         return perfil.administrador_propietario
 
     return None

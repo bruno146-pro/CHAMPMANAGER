@@ -27,6 +27,7 @@ urlpatterns = [
     # INICIO DEL ADMINISTRADOR
     path("inicio-admin/", views.indexadmin, name="indexadmin"),
 
+    path("panel/usuarios/<int:pk>/control/", views.controlar_cuenta, name="controlar_cuenta"),
     # PANEL PERSONALIZADO
     path("panel/", views.panel_admin, name="admin_panel"),
     path("panel/usuarios/<int:pk>/permisos/", views.gestionar_permiso_administrador, name="gestionar_permiso_administrador"),

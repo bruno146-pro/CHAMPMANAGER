@@ -4229,7 +4229,7 @@ def panel_admin(request):
             "accion": "Crear partido",
         })
 
-    usuarios_administrados = list(User.objects.filter(perfil__administrador_propietario=propietario, is_superuser=False).order_by("username"))
+    usuarios_administrados = list(User.objects.filter(perfil__administrador_propietario=propietario, is_superuser=False).select_related("perfil").order_by("username"))
     for cuenta in usuarios_administrados:
         cuenta.puede_revocar = cuenta.is_staff and cuenta.pk != request.user.pk and _puede_revocar_admin(request.user, propietario, cuenta)
     contexto = {
@@ -4305,6 +4305,11 @@ def iniciar_sesion(request):
 
         usuario = formulario.get_user()
 
+        from .permisos import suspension_activa
+        from .middleware import aviso_suspension
+        suspension = suspension_activa(usuario)
+        if suspension:
+            return aviso_suspension(request, suspension)
         login(request, usuario)
 
         messages.success(
@@ -5405,4 +5410,57 @@ def gestionar_permiso_administrador(request, pk):
         modulo="Permisos administrativos", accion=evento, detalle=f"usuario_id={cuenta.pk}"
     )
     messages.success(request, f"Permisos actualizados para {cuenta.username}.")
+    return redirect("admin_panel")
+
+
+@admin_required
+@require_POST
+@transaction.atomic
+def controlar_cuenta(request, pk):
+    from datetime import timedelta
+    from django.db.models.deletion import ProtectedError
+    propietario = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_superuser=True, is_staff=True, is_active=True)
+    cuenta = get_object_or_404(User.objects.select_for_update(), pk=pk, is_superuser=False)
+    perfil = get_object_or_404(PerfilUsuario.objects.select_for_update(), usuario=cuenta, administrador_propietario=propietario)
+    accion = request.POST.get("accion")
+    detalle = f"usuario_id={cuenta.pk}; usuario={cuenta.username}"
+    if accion == "suspender":
+        motivo = request.POST.get("motivo", "").strip()
+        try:
+            dias = int(request.POST.get("dias", ""))
+        except (ValueError, TypeError):
+            dias = 0
+        if not motivo or len(motivo) > 500 or not 1 <= dias <= 3650 or not cuenta.is_active or perfil.suspendido:
+            messages.error(request, "Indica un motivo válido y una duración de 1 a 3650 días para una cuenta activa no suspendida.")
+            return redirect("admin_panel")
+        perfil.suspendido_hasta = timezone.now() + timedelta(days=dias)
+        perfil.motivo_suspension = motivo
+        perfil.save(update_fields=["suspendido_hasta", "motivo_suspension"])
+        detalle += f"; hasta={perfil.suspendido_hasta.isoformat()}; motivo={motivo}"
+        evento = "Suspender cuenta"
+    elif accion == "levantar":
+        if not perfil.suspendido:
+            raise Http404
+        perfil.suspendido_hasta = None
+        perfil.motivo_suspension = ""
+        perfil.save(update_fields=["suspendido_hasta", "motivo_suspension"])
+        evento = "Levantar suspensión"
+    elif accion == "eliminar":
+        if request.POST.get("confirmar") != "si" or not propietario.check_password(request.POST.get("password", "")):
+            messages.error(request, "Confirma la eliminación e ingresa tu contraseña.")
+            return redirect("admin_panel")
+        if Equipo.objects.filter(usuario_delegado=cuenta).exclude(administrador_propietario=propietario).exists():
+            raise Http404
+        try:
+            with transaction.atomic():
+                Equipo.objects.filter(usuario_delegado=cuenta).update(delegado="Sin delegado asignado")
+                cuenta.delete()
+        except ProtectedError:
+            messages.error(request, "La cuenta tiene relaciones protegidas y no se puede eliminar.")
+            return redirect("admin_panel")
+        evento = "Eliminar cuenta"
+    else:
+        raise Http404
+    _registrar_historial(request, "Control de cuentas", evento, detalle)
+    messages.success(request, "Acción aplicada correctamente.")
     return redirect("admin_panel")

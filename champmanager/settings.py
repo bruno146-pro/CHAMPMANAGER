@@ -77,6 +77,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "champmanageAPP.middleware.SuspensionMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -135,7 +136,7 @@ DATABASES = {
             "champmanager_db"
         ),
         "USER": os.environ.get("DB_USER", "admin"),
-        "PASSWORD": os.environ.get("DB_PASSWORD", "Inacap2026-"),
+        "PASSWORD": os.environ.get("DB_PASSWORD", ""),
         "HOST": os.environ.get("DB_HOST", "champmanagerdb.c4ryccmzcd2f.us-east-1.rds.amazonaws.com"),
         "PORT": os.environ.get("DB_PORT", "3306"),
         "OPTIONS": {

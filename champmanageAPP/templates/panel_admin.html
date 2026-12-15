@@ -416,6 +416,21 @@
                         {% elif not cuenta.is_staff and cuenta.is_active %}
                         <form method="post" action="{% url 'gestionar_permiso_administrador' cuenta.pk %}" onsubmit="return confirm('¿Ascender a administrador?');">{% csrf_token %}<input type="hidden" name="accion" value="ascender"><button class="rounded-lg bg-blue-700 px-3 py-2 text-white" type="submit">Ascender</button></form>
                         {% endif %}
+                        {% if cuenta.perfil.suspendido %}
+                        <p class="w-full text-amber-800 text-sm">Suspendido hasta {{ cuenta.perfil.suspendido_hasta|date:"d/m/Y H:i" }}. {% if user.is_superuser %}Motivo: {{ cuenta.perfil.motivo_suspension }}{% endif %}</p>
+                        {% endif %}
+                        {% if user.is_superuser %}
+                        <div class="w-full flex flex-wrap gap-3">
+                        {% if cuenta.perfil.suspendido %}
+                        <form method="post" action="{% url 'controlar_cuenta' cuenta.pk %}">{% csrf_token %}<input type="hidden" name="accion" value="levantar"><button class="rounded-lg bg-green-700 text-white px-3 py-2">Levantar suspensión</button></form>
+                        {% elif cuenta.is_active %}
+                        <details class="rounded-lg border border-amber-300 p-3"><summary class="cursor-pointer font-bold text-amber-800">Suspender</summary>
+                        <form method="post" action="{% url 'controlar_cuenta' cuenta.pk %}" class="space-y-2 mt-2">{% csrf_token %}<input type="hidden" name="accion" value="suspender"><label>Motivo<textarea class="field" name="motivo" required maxlength="500"></textarea></label><label>Duración en días<input class="field" type="number" name="dias" min="1" max="3650" value="7" required></label><button class="rounded-lg bg-amber-700 text-white px-3 py-2">Confirmar suspensión</button></form></details>
+                        {% endif %}
+                        <details class="rounded-lg border border-red-300 p-3"><summary class="cursor-pointer font-bold text-red-700">Eliminar definitivamente</summary>
+                        <form method="post" action="{% url 'controlar_cuenta' cuenta.pk %}" class="space-y-2 mt-2" onsubmit="if (this.dataset.enviando === '1') return false; if (!confirm('¿Estás seguro de eliminar definitivamente esta cuenta?')) return false; this.dataset.enviando = '1'; this.querySelector('button[type=submit]').disabled = true; this.querySelector('button[type=submit]').textContent = 'Eliminando...'; return true;">{% csrf_token %}<input type="hidden" name="accion" value="eliminar"><p>Se elimina la cuenta, no los registros deportivos.</p><label>Tu contraseña<input class="field" type="password" name="password" required autocomplete="current-password"></label><label class="block"><input type="checkbox" name="confirmar" value="si" required> Confirmo la eliminación definitiva</label><button type="submit" class="rounded-lg bg-red-700 text-white px-3 py-2 disabled:opacity-50">Eliminar cuenta</button></form></details>
+                        </div>
+                        {% endif %}
                     </div>
                 {% empty %}<p class="py-3 text-sm text-slate-500">No hay usuarios asociados.</p>{% endfor %}
                 </div>

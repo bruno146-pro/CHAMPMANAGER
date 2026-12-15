@@ -1931,3 +1931,61 @@ class PruebasSeguridadFinal(TestCase):
         self.client.force_login(self.d)
         self.client.post(reverse("reclamaciones"), {"titulo":"Nuevo", "descripcion":"Detalle"})
         self.assertTrue(Reclamacion.objects.filter(titulo="Nuevo", administrador_propietario=self.b).exists())
+
+
+class PruebasControlCuentas(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_superuser("owner15", password="Prueba15Segura")
+        self.target = User.objects.create_user("target15", password="Prueba15Segura")
+        self.perfil = PerfilUsuario.objects.create(usuario=self.target, administrador_propietario=self.owner)
+        self.url = reverse("controlar_cuenta", args=[self.target.pk])
+        self.client.force_login(self.owner)
+
+    def suspender(self):
+        return self.client.post(self.url, {"accion":"suspender", "motivo":"Prueba", "dias":"7"})
+
+    def test_suspender_y_bloquear(self):
+        self.assertEqual(self.suspender().status_code, 302)
+        self.perfil.refresh_from_db()
+        self.assertTrue(self.perfil.suspendido)
+        self.client.force_login(self.target)
+        self.assertEqual(self.client.get(reverse("index")).status_code, 403)
+
+    def test_login_suspendido(self):
+        self.suspender()
+        self.client.logout()
+        self.assertEqual(self.client.post(reverse("login"), {"username":"target15", "password":"Prueba15Segura"}).status_code, 403)
+
+    def test_vencimiento(self):
+        self.suspender()
+        PerfilUsuario.objects.filter(pk=self.perfil.pk).update(suspendido_hasta=timezone.now()-timedelta(seconds=1))
+        self.client.logout()
+        self.assertEqual(self.client.post(reverse("login"), {"username":"target15", "password":"Prueba15Segura"}).status_code, 302)
+
+    def test_levantar(self):
+        self.suspender()
+        self.client.post(self.url, {"accion":"levantar"})
+        self.perfil.refresh_from_db()
+        self.assertFalse(self.perfil.suspendido)
+
+    def test_otro_propietario(self):
+        otro = User.objects.create_superuser("otro15", password="Prueba15Segura")
+        self.client.force_login(otro)
+        self.assertEqual(self.suspender().status_code, 404)
+
+    def test_asociado_no_puede_suspender(self):
+        asociado = User.objects.create_user("asociado15", is_staff=True)
+        PerfilUsuario.objects.create(usuario=asociado, administrador_propietario=self.owner, rol="administrador")
+        self.client.force_login(asociado)
+        self.assertEqual(self.suspender().status_code, 404)
+
+    def test_eliminar_conserva_equipo(self):
+        equipo = Equipo.objects.create(nombre="Equipo15", delegado="Target", usuario_delegado=self.target, administrador_propietario=self.owner)
+        self.client.post(self.url, {"accion":"eliminar", "confirmar":"si", "password":"Prueba15Segura"})
+        self.assertFalse(User.objects.filter(pk=self.target.pk).exists())
+        equipo.refresh_from_db()
+        self.assertIsNone(equipo.usuario_delegado_id)
+
+    def test_eliminar_sin_confirmar(self):
+        self.client.post(self.url, {"accion":"eliminar"})
+        self.assertTrue(User.objects.filter(pk=self.target.pk).exists())

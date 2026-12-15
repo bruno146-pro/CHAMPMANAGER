@@ -185,7 +185,8 @@ class SolicitudCampeonato(models.Model):
 
     usuario = models.ForeignKey(
         User,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
         related_name="solicitudes_campeonato"
     )
 
@@ -600,6 +601,13 @@ class Estadistica(models.Model):
 
 
 class PerfilUsuario(models.Model):
+    suspendido_hasta = models.DateTimeField(null=True, blank=True)
+    motivo_suspension = models.CharField(max_length=500, blank=True, default="")
+
+    @property
+    def suspendido(self):
+        return bool(self.suspendido_hasta and self.suspendido_hasta > timezone.now())
+
 
     administrador_propietario = models.ForeignKey(
         User,
