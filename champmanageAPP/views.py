@@ -400,8 +400,7 @@ def index(request):
     # =========================================
 
     equipos_usuario = (
-        Equipo.objects
-        .filter(usuario_delegado=request.user)
+        _equipos_permitidos(request.user)
         .select_related("id_campeonato", "usuario_delegado")
         .order_by("nombre")
     )
@@ -1634,12 +1633,7 @@ def eliminar_campeonato(request, pk):
 def lista_equipos(request):
     """Muestra los equipos y sus campeonatos inscritos."""
 
-    if request.user.is_staff:
-        equipos = Equipo.objects.all()
-    else:
-        equipos = Equipo.objects.filter(
-            usuario_delegado=request.user
-        )
+    equipos = _equipos_permitidos(request.user)
 
     equipos = list(
         equipos
@@ -1653,7 +1647,7 @@ def lista_equipos(request):
     # Obtener las inscripciones de los equipos.
     inscripciones = (
         InscripcionEquipo.objects
-        .filter(equipo__in=equipos)
+        .filter(equipo__in=equipos, campeonato__administrador_propietario=obtener_propietario(request.user))
         .select_related("equipo", "campeonato")
         .order_by("campeonato__nombre")
     )
@@ -1681,7 +1675,7 @@ def lista_equipos(request):
 
         # Compatibilidad con equipos que tengan un campeonato
         # asociado directamente mediante id_campeonato.
-        if equipo.id_campeonato_id:
+        if equipo.id_campeonato_id and equipo.id_campeonato.administrador_propietario_id == equipo.administrador_propietario_id:
             if not any(
                 campeonato.pk == equipo.id_campeonato_id
                 for campeonato in campeonatos_equipo
@@ -1692,18 +1686,23 @@ def lista_equipos(request):
 
     contexto = {
         "equipos": equipos,
-        "campeonatos": Campeonato.objects.order_by("nombre"),
+        "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("nombre"),
         "total_equipos": len(equipos),
 
         "total_jugadores": Jugador.objects.filter(
             id_equipo__in=equipos
         ).count(),
 
-        "total_campeonatos": Campeonato.objects.count(),
+        "total_campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).count(),
     }
 
     return render(request, "equipos.html", contexto)
 
+
+
+def _equipos_permitidos(usuario):
+    equipos = filtrar_por_propietario(Equipo.objects.all(), usuario)
+    return equipos if usuario.is_staff else equipos.filter(usuario_delegado=usuario)
 
 
 class EquipoIdentidadForm(forms.ModelForm):
@@ -1726,6 +1725,9 @@ class EquipoIdentidadForm(forms.ModelForm):
 
 
 def _guardar_identidad_equipo(request, equipo=None):
+    propietario = obtener_propietario(request.user)
+    if propietario is None:
+        raise Http404
     editando = equipo is not None
     form = EquipoIdentidadForm(request.POST if request.method == "POST" else None,
                                request.FILES if request.method == "POST" else None, instance=equipo)
@@ -1734,11 +1736,12 @@ def _guardar_identidad_equipo(request, equipo=None):
             with transaction.atomic():
                 objeto = form.save(commit=False)
                 if not editando:
+                    objeto.administrador_propietario = propietario
                     objeto.usuario_delegado = request.user
                     objeto.delegado = (request.user.get_full_name().strip() or request.user.username)[:100]
                     objeto.save()
                 else:
-                    bloqueado = get_object_or_404(Equipo.objects.select_for_update(), pk=equipo.pk)
+                    bloqueado = get_object_or_404(_equipos_permitidos(request.user).select_for_update(), pk=equipo.pk)
                     if not request.user.is_staff and bloqueado.usuario_delegado_id != request.user.pk:
                         return HttpResponse("No tienes permiso.", status=403)
                     objeto.save(update_fields=["nombre", "color_camiseta"])
@@ -1751,7 +1754,7 @@ def _guardar_identidad_equipo(request, equipo=None):
             return redirect("equipos")
         except IntegrityError:
             messages.error(request, "No se pudo guardar el equipo.")
-    return render(request, "editar_equipos.html" if editando else "crear_equipos.html", {"form": form, "equipo": equipo, "editando": editando, "campeonatos": Campeonato.objects.order_by("nombre")})
+    return render(request, "editar_equipos.html" if editando else "crear_equipos.html", {"form": form, "equipo": equipo, "editando": editando, "campeonatos": filtrar_por_propietario(Campeonato.objects.all(), request.user).order_by("nombre")})
 
 
 @login_required(login_url="login")
@@ -1761,7 +1764,7 @@ def crear_equipo(request):
 
 @login_required(login_url="login")
 def editar_equipo(request, pk):
-    equipo = get_object_or_404(Equipo, pk=pk)
+    equipo = get_object_or_404(filtrar_por_propietario(Equipo.objects.all(), request.user), pk=pk)
     if not request.user.is_staff and equipo.usuario_delegado_id != request.user.pk:
         messages.error(request, "No tienes permiso para editar este equipo.")
         return redirect("equipos")
@@ -1773,14 +1776,7 @@ def editar_equipo(request, pk):
 def eliminar_equipo(request, pk):
     """Permite eliminar equipos al administrador o a su delegado."""
 
-    if request.user.is_staff:
-        equipo = get_object_or_404(Equipo, pk=pk)
-    else:
-        equipo = get_object_or_404(
-            Equipo,
-            pk=pk,
-            usuario_delegado=request.user
-        )
+    equipo = get_object_or_404(_equipos_permitidos(request.user), pk=pk)
 
     return _eliminar_modelo(
         request,
@@ -1802,20 +1798,8 @@ def lista_jugadores(request):
     Cada delegado ve únicamente sus propios jugadores.
     """
 
-    # ADMINISTRADOR
-    if request.user.is_staff:
-        jugadores = Jugador.objects.all()
-        equipos = Equipo.objects.all()
-
-    # DELEGADO
-    else:
-        equipos = Equipo.objects.filter(
-            usuario_delegado=request.user
-        )
-
-        jugadores = Jugador.objects.filter(
-            id_equipo__in=equipos
-        )
+    equipos = _equipos_permitidos(request.user)
+    jugadores = Jugador.objects.filter(id_equipo__in=equipos)
 
     # TOTAL DE JUGADORES DEL USUARIO
     total_jugadores = jugadores.count()
@@ -1881,12 +1865,7 @@ class JugadorRutForm(forms.ModelForm):
 def crear_jugador(request):
     """Permite registrar jugadores en los equipos propios del delegado."""
 
-    if request.user.is_staff:
-        equipos = Equipo.objects.all()
-    else:
-        equipos = Equipo.objects.filter(
-            usuario_delegado=request.user
-        )
+    equipos = _equipos_permitidos(request.user)
 
     Formulario = JugadorRutForm
 
@@ -1927,22 +1906,8 @@ def crear_jugador(request):
 def editar_jugador(request, pk):
     """Permite editar jugadores propios o cualquier jugador al administrador."""
 
-    if request.user.is_staff:
-
-        jugador = get_object_or_404(Jugador, pk=pk)
-        equipos = Equipo.objects.all()
-
-    else:
-
-        jugador = get_object_or_404(
-            Jugador,
-            pk=pk,
-            id_equipo__usuario_delegado=request.user
-        )
-
-        equipos = Equipo.objects.filter(
-            usuario_delegado=request.user
-        )
+    equipos = _equipos_permitidos(request.user)
+    jugador = get_object_or_404(Jugador, pk=pk, id_equipo__in=equipos)
 
     Formulario = JugadorRutForm
 
@@ -1988,14 +1953,7 @@ def editar_jugador(request, pk):
 def eliminar_jugador(request, pk):
     """Permite eliminar jugadores propios o cualquier jugador al administrador."""
 
-    if request.user.is_staff:
-        jugador = get_object_or_404(Jugador, pk=pk)
-    else:
-        jugador = get_object_or_404(
-            Jugador,
-            pk=pk,
-            id_equipo__usuario_delegado=request.user
-        )
+    jugador = get_object_or_404(Jugador, pk=pk, id_equipo__in=_equipos_permitidos(request.user))
 
     return _eliminar_modelo(
         request,
@@ -5064,7 +5022,7 @@ def _procesar_escudo(archivo):
 def editar_escudo(request, pk):
     from io import BytesIO
     from PIL import Image, ImageOps, UnidentifiedImageError
-    equipo = get_object_or_404(Equipo, pk=pk)
+    equipo = get_object_or_404(filtrar_por_propietario(Equipo.objects.all(), request.user), pk=pk)
     if not request.user.is_staff and equipo.usuario_delegado_id != request.user.pk:
         return HttpResponse("No tienes permiso.", status=403)
     if request.POST.get("accion") == "quitar":

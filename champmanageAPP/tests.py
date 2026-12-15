@@ -1591,3 +1591,60 @@ class PruebasAislamientoCampeonatos(TestCase):
         self.client.force_login(self.hans)
         self.client.post(reverse("crear_campeonato"), dict(nombre="Nuevo torneo A", tipo="liga", cantidad_equipos=4, fecha_inicio=date.today().isoformat(), fecha_termino=(date.today()+timedelta(days=90)).isoformat(), estado="planificación", minutos_tiempo=25, minutos_alargue=10))
         self.assertEqual(Campeonato.objects.get(nombre="Nuevo torneo A").administrador_propietario_id, self.a.pk)
+
+
+class PruebasAislamientoEquipos(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = User.objects.create_user(username="dueno_equipo_a", is_staff=True, is_superuser=True)
+        cls.b = User.objects.create_user(username="dueno_equipo_b", is_staff=True, is_superuser=True)
+        cls.hans = User.objects.create_user(username="asociado_equipo", is_staff=True)
+        PerfilUsuario.objects.create(usuario=cls.hans, administrador_propietario=cls.a, rol="administrador")
+        cls.delegado = User.objects.create_user(username="delegado_equipo")
+        PerfilUsuario.objects.create(usuario=cls.delegado, administrador_propietario=cls.a)
+        cls.libre = User.objects.create_user(username="sin_propietario")
+        cls.equipo = Equipo.objects.create(nombre="Equipo privado A", delegado="Prueba", usuario_delegado=cls.delegado, administrador_propietario=cls.a)
+        cls.jugador = Jugador.objects.create(nombre="Jugador privado", apellido="Prueba", id_equipo=cls.equipo)
+
+    def test_listados_ajenos(self):
+        self.client.force_login(self.b)
+        self.assertEqual(self.client.get(reverse("equipos")).context["total_equipos"], 0)
+        self.assertEqual(self.client.get(reverse("jugadores")).context["total_jugadores"], 0)
+
+    def test_edicion_eliminacion_equipo_ajeno(self):
+        self.client.force_login(self.b)
+        for vista in ("editar_equipo", "eliminar_equipo", "editar_escudo"):
+            self.assertEqual(self.client.post(reverse(vista, args=[self.equipo.pk]), {"nombre":"Intruso", "accion":"quitar"}).status_code, 404)
+        self.assertTrue(Equipo.objects.filter(pk=self.equipo.pk, nombre="Equipo privado A").exists())
+
+    def test_edicion_eliminacion_jugador_ajeno(self):
+        self.client.force_login(self.b)
+        for vista in ("editar_jugador", "eliminar_jugador"):
+            self.assertEqual(self.client.post(reverse(vista, args=[self.jugador.pk])).status_code, 404)
+        self.assertTrue(Jugador.objects.filter(pk=self.jugador.pk).exists())
+
+    def test_crear_jugador_en_equipo_ajeno(self):
+        self.client.force_login(self.b)
+        r = self.client.post(reverse("crear_jugador"), dict(nombre="Intruso", apellido="Prueba", rut="12345678-5", id_equipo=self.equipo.pk))
+        self.assertIn("id_equipo", r.context["form"].errors)
+        self.assertFalse(Jugador.objects.filter(nombre="Intruso").exists())
+
+    def test_asociado_comparte_equipos(self):
+        self.client.force_login(self.hans)
+        self.assertEqual(self.client.get(reverse("equipos")).context["total_equipos"], 1)
+        self.assertEqual(self.client.get(reverse("jugadores")).context["total_jugadores"], 1)
+        self.client.post(reverse("editar_equipo", args=[self.equipo.pk]), {"nombre":"Editado"})
+        self.equipo.refresh_from_db()
+        self.assertEqual(self.equipo.nombre, "Editado")
+
+    def test_creacion_asigna_propietario(self):
+        for usuario in (self.delegado, self.hans):
+            self.client.force_login(usuario)
+            nombre = "Nuevo " + usuario.username
+            self.client.post(reverse("crear_equipo"), {"nombre":nombre})
+            self.assertEqual(Equipo.objects.get(nombre=nombre).administrador_propietario_id, self.a.pk)
+
+    def test_usuario_sin_propietario_no_crea_equipo(self):
+        self.client.force_login(self.libre)
+        self.assertEqual(self.client.post(reverse("crear_equipo"), {"nombre":"Sin propietario"}).status_code, 404)
+        self.assertFalse(Equipo.objects.filter(nombre="Sin propietario").exists())
