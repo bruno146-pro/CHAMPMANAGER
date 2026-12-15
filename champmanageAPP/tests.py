@@ -1693,3 +1693,48 @@ class PruebasAislamientoPartidos(TestCase):
         from .permisos import partidos_permitidos
         PerfilUsuario.objects.filter(usuario=self.hans).update(administrador_propietario=None)
         self.assertFalse(partidos_permitidos(self.hans).filter(pk=self.partido.pk).exists())
+
+
+class PruebasAislamientoRecursos(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.a = User.objects.create_user(username="recursos_a", is_staff=True, is_superuser=True)
+        cls.b = User.objects.create_user(username="recursos_b", is_staff=True, is_superuser=True)
+        cls.hans = User.objects.create_user(username="recursos_asociado", is_staff=True)
+        PerfilUsuario.objects.create(usuario=cls.hans, administrador_propietario=cls.a)
+        cls.arbitro = Arbitro.objects.create(nombre="Arbitro A", apellido="Prueba", administrador_propietario=cls.a)
+        cls.cancha = Cancha.objects.create(nombre="Cancha A", administrador_propietario=cls.a)
+        cls.torneo = Campeonato.objects.create(nombre="Recursos B", tipo="liga", cantidad_equipos=2, fecha_inicio=date.today(), fecha_termino=date.today()+timedelta(days=30), administrador_propietario=cls.b)
+        local, visita = [Equipo.objects.create(nombre=n, delegado="Prueba", administrador_propietario=cls.b) for n in ("Local B", "Visita B")]
+        cls.partido = Partido.objects.create(id_campeonato=cls.torneo, equipo_local=local, equipo_visitante=visita, fecha=date.today(), hora=time(15,0), ronda="liga")
+
+    def test_listados_separados(self):
+        for usuario, total in ((self.a, 1), (self.hans, 1), (self.b, 0)):
+            self.client.force_login(usuario)
+            r = self.client.get(reverse("recursos_deportivos"))
+            self.assertEqual(r.context["total_arbitros"], total)
+            self.assertEqual(r.context["total_canchas"], total)
+
+    def test_edicion_eliminacion_ajenas(self):
+        self.client.force_login(self.b)
+        for tipo, objeto in (("arbitro", self.arbitro), ("cancha", self.cancha)):
+            for accion in ("editar", "eliminar"):
+                r = self.client.post(reverse("recursos_deportivos"), {"accion": accion+"_"+tipo, "id_"+tipo: objeto.pk, "nombre": "Intruso"})
+                self.assertEqual(r.status_code, 404)
+            objeto.refresh_from_db()
+            self.assertNotEqual(objeto.nombre, "Intruso")
+
+    def test_creacion_asociado(self):
+        self.client.force_login(self.hans)
+        self.client.post(reverse("recursos_deportivos"), {"accion":"crear_arbitro", "nombre":"Nuevo arbitro", "apellido":"Prueba"})
+        self.client.post(reverse("recursos_deportivos"), {"accion":"crear_cancha", "nombre":"Nueva cancha"})
+        self.assertEqual(Arbitro.objects.get(nombre="Nuevo arbitro").administrador_propietario_id, self.a.pk)
+        self.assertEqual(Cancha.objects.get(nombre="Nueva cancha").administrador_propietario_id, self.a.pk)
+
+    def test_programacion_rechaza_recursos_ajenos(self):
+        self.client.force_login(self.b)
+        self.client.post(reverse("configurar_partido", args=[self.partido.pk]), {"fecha":date.today().isoformat(), "hora":"16:00", "arbitro":self.arbitro.pk, "cancha":self.cancha.pk})
+        self.partido.refresh_from_db()
+        self.assertIsNone(self.partido.arbitro_id)
+        self.assertIsNone(self.partido.cancha_id)
+        self.assertEqual(self.partido.hora, time(15,0))

@@ -736,8 +736,8 @@ def lista_campeonatos(request):
     contexto = {
         "torneo_programacion": torneo_programacion,
         "pagina_programacion": pagina_programacion,
-        "arbitros": Arbitro.objects.order_by("apellido", "nombre") if request.user.is_staff else [],
-        "canchas": Cancha.objects.order_by("nombre") if request.user.is_staff else [],
+        "arbitros": filtrar_por_propietario(Arbitro.objects.all(), request.user).order_by("apellido", "nombre") if request.user.is_staff else [],
+        "canchas": filtrar_por_propietario(Cancha.objects.all(), request.user).order_by("nombre") if request.user.is_staff else [],
         "campeonatos": campeonatos,
         "equipos_delegado": equipos_delegado,
 
@@ -4619,6 +4619,12 @@ def _obtener_tabla_posiciones(campeonato, equipos_usuario_ids):
 def recursos_deportivos(request):
     """Permite administrar árbitros y canchas del campeonato."""
 
+    propietario = obtener_propietario(request.user)
+    if propietario is None:
+        raise Http404
+    arbitros = filtrar_por_propietario(Arbitro.objects.all(), request.user)
+    canchas = filtrar_por_propietario(Cancha.objects.all(), request.user)
+
     if request.method == "POST":
         accion = request.POST.get("accion", "").strip()
 
@@ -4627,6 +4633,7 @@ def recursos_deportivos(request):
         # -----------------------------------------
         if accion == "crear_arbitro":
             arbitro = Arbitro(
+                administrador_propietario=propietario,
                 nombre=request.POST.get("nombre", "").strip(),
                 apellido=request.POST.get("apellido", "").strip(),
                 telefono=request.POST.get("telefono", "").strip(),
@@ -4647,7 +4654,7 @@ def recursos_deportivos(request):
         # -----------------------------------------
         elif accion == "editar_arbitro":
             id_arbitro = request.POST.get("id_arbitro")
-            arbitro = get_object_or_404(Arbitro, pk=id_arbitro)
+            arbitro = get_object_or_404(arbitros, pk=id_arbitro)
 
             arbitro.nombre = request.POST.get("nombre", "").strip()
             arbitro.apellido = request.POST.get("apellido", "").strip()
@@ -4668,6 +4675,7 @@ def recursos_deportivos(request):
         # -----------------------------------------
         elif accion == "crear_cancha":
             cancha = Cancha(
+                administrador_propietario=propietario,
                 nombre=request.POST.get("nombre", "").strip(),
                 ubicacion=request.POST.get("ubicacion", "").strip(),
             )
@@ -4686,7 +4694,7 @@ def recursos_deportivos(request):
         # -----------------------------------------
         elif accion == "editar_cancha":
             id_cancha = request.POST.get("id_cancha")
-            cancha = get_object_or_404(Cancha, pk=id_cancha)
+            cancha = get_object_or_404(canchas, pk=id_cancha)
 
             cancha.nombre = request.POST.get("nombre", "").strip()
             cancha.ubicacion = request.POST.get("ubicacion", "").strip()
@@ -4705,7 +4713,7 @@ def recursos_deportivos(request):
         # -----------------------------------------
         elif accion == "eliminar_arbitro":
             id_arbitro = request.POST.get("id_arbitro")
-            arbitro = get_object_or_404(Arbitro, pk=id_arbitro)
+            arbitro = get_object_or_404(arbitros, pk=id_arbitro)
 
             if arbitro.partidos.exists():
                 messages.error(
@@ -4722,7 +4730,7 @@ def recursos_deportivos(request):
         # -----------------------------------------
         elif accion == "eliminar_cancha":
             id_cancha = request.POST.get("id_cancha")
-            cancha = get_object_or_404(Cancha, pk=id_cancha)
+            cancha = get_object_or_404(canchas, pk=id_cancha)
 
             if cancha.partidos.exists():
                 messages.error(
@@ -4740,10 +4748,10 @@ def recursos_deportivos(request):
         return redirect("recursos_deportivos")
 
     contexto = {
-        "arbitros": Arbitro.objects.order_by("apellido", "nombre"),
-        "canchas": Cancha.objects.order_by("nombre"),
-        "total_arbitros": Arbitro.objects.count(),
-        "total_canchas": Cancha.objects.count(),
+        "arbitros": arbitros.order_by("apellido", "nombre"),
+        "canchas": canchas.order_by("nombre"),
+        "total_arbitros": arbitros.count(),
+        "total_canchas": canchas.count(),
     }
 
     return render(request, "recursos_deportivos.html", contexto)
